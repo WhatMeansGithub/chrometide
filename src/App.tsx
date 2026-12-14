@@ -1,9 +1,10 @@
+import { openProject, saveProject } from "@/project"
 import * as React from "react"
 
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar"
 import { TooltipProvider } from "@/components/ui/tooltip"
 import { cn } from "@/lib/utils"
-import { duplicateThing, edit, get, loadFromHash, moveThings, patch, redo, removeThings, rollDice, selectAllThings, selectedIds, undo, useApp } from "@/store"
+import { duplicateThing, edit, get, loadFromHash, moveThings, patch, redo, removePathPoint, removeThings, rollDice, selectAllThings, selectedIds, undo, useApp } from "@/store"
 
 import { FEATURES, preloadFeatures } from "./features"
 import { AppSidebar } from "./ui/AppSidebar"
@@ -41,12 +42,15 @@ export function App() {
     const key = (e: KeyboardEvent) => {
       const el = document.activeElement as HTMLElement | null; const typing = !!el && (/INPUT|TEXTAREA|SELECT/.test(el.tagName) || el.isContentEditable)
       const mod = e.metaKey || e.ctrlKey, s = get()
+      if (mod && e.key.toLowerCase() === "s") { e.preventDefault(); void saveProject(e.shiftKey); return }
+      if (mod && e.key.toLowerCase() === "o") { e.preventDefault(); void openProject(); return }
       if (mod && e.key.toLowerCase() === "k") { e.preventDefault(); patch({ dialog: "find" }); return }
       if (mod && e.key.toLowerCase() === "z") { e.preventDefault(); if (e.shiftKey) redo(); else undo(); return }
       if (typing || s.dialog) return
       if (e.key === "/") { e.preventDefault(); patch({ dialog: "find" }) }
       else if (e.key === " ") { e.preventDefault(); rollDice() }
       else if (mod && e.key.toLowerCase() === "a") { e.preventDefault(); selectAllThings() }
+      else if (s.pathEdit && s.world.anim?.path) { if (e.key === "Escape") patch({ pathEdit: false, pathSel: -1 }); else if ((e.key === "Delete" || e.key === "Backspace") && s.pathSel >= 0 && s.world.anim.path.pts.length > 1) { e.preventDefault(); removePathPoint(s.pathSel) } }
       else if (s.sel.type === "thing") { const id = s.sel.id, ids = selectedIds(s)
         if (e.key === "Delete" || e.key === "Backspace") { e.preventDefault(); removeThings(ids) }
         else if (mod && e.key.toLowerCase() === "d") { e.preventDefault(); ids.forEach(duplicateThing) }
