@@ -8,7 +8,7 @@ The first version.
 - 46 ready-made worlds, 45 sky looks, 22 materials, 12 shapes with cutting and melting.
 - Land: grown islands and ranges, hand sculpting, erosion, picture to land.
 - 3D lettering: 7 typefaces, custom fonts, solid / outline / neon, rings and arches, words in the land.
-- Dice with locks, share links, undo, saved views, timeline with keys.
+- Dice with locks, share links, undo, saved views, timeline with keys, flight paths for the camera or a thing.
 - Design maker: covers, flyers, posters, postcards, wallpapers, banners, tickets, trading cards; 20
   layouts, 70 ready-made designs, CD / cassette / vinyl mock-ups.
 - Music: song analysis with beat detection, live reaction, meter bars, filming a song with its sound.

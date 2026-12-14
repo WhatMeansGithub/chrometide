@@ -3,8 +3,8 @@ import * as React from "react"
 
 import type { Engine, Status } from "./engine/engine"
 import { type DesignOpts, designOpts } from "./design/opts"
-import { at, keyAt, newAnim, pose } from "./engine/anim"
-import { type Land, type LockKey, LANDS, MAX_TERRAINS, landFrom, type Thing, type World, MAX_THINGS, STARTERS, clone, decodeWorld, encodeWorld, newId, readCode, roll, usesCutout } from "./engine/scene"
+import { at, keyAt, newAnim, newPath, pose } from "./engine/anim"
+import { type Land, type LockKey, LANDS, MAX_TERRAINS, landFrom, type Thing, type World, type FlyPath, MAX_PATH_POINTS, MAX_THINGS, STARTERS, clone, decodeWorld, encodeWorld, newId, readCode, roll, usesCutout } from "./engine/scene"
 import type { GizmoMode } from "./engine/gizmo"
 import { keep, recall } from "./lib/keep"
 import { notify } from "./notice"
@@ -20,6 +20,8 @@ export interface State {
   quality: number; status: Status; saved: Saved[]; sculpt: { tool: "off" | "raise" | "lower" | "smooth" | "erode"; size: number }
   wires: boolean; draft: boolean; mask: number; dialog: null | "cover" | "loop" | "find" | "gallery"; rolls: number
   playhead: number; playing: boolean; timeline: boolean; phase: number | null
+  /** drawing a flight path: clicks in the picture add points. pathSel is the point picked (-1 for none) */
+  pathEdit: boolean; pathSel: number
   /** the music: what is loaded, whether it is sounding, and whether the picture is following it */
   /** the words and layout of the design being made (cover, flyer, …) */
   design: DesignOpts
@@ -35,7 +37,7 @@ const loadSaved = (): Saved[] => {
 let state: State = {
   world: STARTERS[0](), sel: { type: "sky" }, picks: [], gizmo: "move", locks: [], past: [], future: [], quality: 1,
   status: { phase: "blocks", samples: 0, target: 16 }, saved: loadSaved(), sculpt: { tool: "off", size: 0.12 },
-  wires: true, draft: false, mask: 0, dialog: null, rolls: 0, playhead: 0, playing: false, timeline: false, phase: null, song: null, sounding: false, mic: false, design: designOpts({ format: "cd" }),
+  wires: true, draft: false, mask: 0, dialog: null, rolls: 0, playhead: 0, playing: false, timeline: false, phase: null, pathEdit: false, pathSel: -1, song: null, sounding: false, mic: false, design: designOpts({ format: "cd" }),
 }
 const subs = new Set<() => void>()
 const emit = () => subs.forEach((f) => f())
@@ -170,6 +172,23 @@ export async function loadFromHash(): Promise<boolean> {
 export function seek(t: number) { t = Math.min(1, Math.max(0, t)); const w = state.world; state = { ...state, playhead: t, world: w.anim && w.anim.keys.length ? at(w, t) : w }; emit() }
 export function addKey() { const t = state.playhead; edit("anim-key", (w) => { const an = (w.anim ??= newAnim()); const i = keyAt(an, t); const k = { t, pose: pose(w) }; if (i >= 0) an.keys[i] = k; else an.keys.push(k); an.keys.sort((a, b) => a.t - b.t) }) }
 export function removeKey(i: number) { edit("anim-unkey", (w) => { w.anim?.keys.splice(i, 1) }) }
+
+// ---------- flight paths ----------
+/** Change the flight path, then show the picture as it is at the playhead. */
+function editPath(label: string, fn: (p: FlyPath, w: World) => void) { edit(label, (w) => { if (w.anim?.path) fn(w.anim.path, w) }); seek(state.playhead) }
+/** Begin a path for the camera, or for a thing, and start drawing it. The path needs a key to stand on, so one is made if there are none. */
+export function startPath(who: string) {
+  edit("anim-path", (w) => { const an = (w.anim ??= newAnim()); if (!an.keys.length) an.keys.push({ t: 0, pose: pose(w) }); an.path = newPath(w, who) })
+  patch({ pathEdit: true, pathSel: 0, timeline: true, playing: false }); seek(state.playhead)
+}
+export function addPathPoint(p: Thing["pos"]) {
+  const n = state.world.anim?.path?.pts.length ?? 0; if (n >= MAX_PATH_POINTS) { notify(`A path holds up to ${MAX_PATH_POINTS} points.`); return }
+  editPath("anim-path-add", (f) => { f.pts.push(p) }); patch({ pathSel: n })
+}
+export function movePathPoint(i: number, p: Thing["pos"]) { editPath("anim-path-move", (f) => { if (f.pts[i]) f.pts[i] = p }) }
+export function removePathPoint(i: number) { editPath("anim-path-del", (f) => { f.pts.splice(i, 1) }); patch({ pathSel: Math.min(i, (state.world.anim?.path?.pts.length ?? 1) - 1) }) }
+export function setPath(label: string, fn: (p: FlyPath, w: World) => void) { editPath("anim-path-" + label, fn) }
+export function clearPath() { edit("anim-path-clear", (w) => { if (w.anim) delete w.anim.path }); patch({ pathEdit: false, pathSel: -1 }) }
 
 /** Play the loop moves (rise, wave, bob, spin) once in the picture, then put everything back. */
 let movesRun = 0

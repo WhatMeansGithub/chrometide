@@ -1,6 +1,8 @@
 // Keyframes: a key is the whole pose of the world at a moment. Between two keys every number and
 // colour glides from one to the other.
-import { type Anim, type Pose, type Thing, type World, clone } from "./scene"
+import * as THREE from "three"
+
+import { type Anim, type FlyPath, type Pose, type Thing, type Vec3, type World, clone } from "./scene"
 
 export const pose = (w: World): Pose => { const p = clone({ sky: w.sky, sea: w.sea, land: w.land, cam: w.cam, things: w.things, title: w.title }) as Pose; delete p.land.sculpt; return p }
 const HEX = /^#[0-9a-f]{6}$/i
@@ -33,7 +35,48 @@ export function at(w: World, t: number): World {
     }
   }
   const q = clone(p)
+  if (an.path) follow(q, an.path, pathU(an, t))
   return { ...w, sky: q.sky, sea: q.sea, cam: q.cam, things: q.things, title: q.title, land: { ...q.land, sculpt: w.land.sculpt } }
+}
+// ---------- flight paths ----------
+let curveFor: { pts: Vec3[]; closed: boolean; curve: THREE.CatmullRomCurve3 } | null = null
+/** The smooth curve through a path's points (kept from one frame to the next). */
+export function pathCurve(p: Pick<FlyPath, "pts" | "closed">): THREE.CatmullRomCurve3 {
+  if (curveFor && curveFor.pts === p.pts && curveFor.closed === p.closed) return curveFor.curve
+  const curve = new THREE.CatmullRomCurve3(p.pts.map((v) => new THREE.Vector3(...v)), p.closed, "centripetal")
+  curveFor = { pts: p.pts, closed: p.closed, curve }; return curve
+}
+/** Where a path is at a moment (u from 0 to 1, at an even speed along it), and which way it is heading. */
+export function pathAt(p: Pick<FlyPath, "pts" | "closed">, u: number): { pos: THREE.Vector3; dir: THREE.Vector3 } {
+  const c = pathCurve(p), k = p.closed ? ((u % 1) + 1) % 1 : Math.min(1, Math.max(0, u))
+  return { pos: c.getPointAt(k), dir: c.getTangentAt(k).normalize() }
+}
+/** How far along its path something is at moment t (0 to 1): it eases in and out when the animation does, unless the path is a closed ring. */
+export const pathU = (an: Anim, t: number) => (an.ease && !an.path?.closed ? t * t * (3 - 2 * t) : t)
+/** Put the camera or the thing on its path for moment t. `pose` is changed in place. */
+function follow(pose: Pose, path: FlyPath, u: number) {
+  if (path.pts.length < 2) return
+  const { pos, dir } = pathAt(path, u)
+  if (path.who === "camera") {
+    const c = pose.cam, fw = path.look === "focus" ? new THREE.Vector3(...path.focus).sub(pos) : dir.clone()
+    if (fw.lengthSq() < 1e-6) return
+    fw.normalize()
+    // the camera turns about a point `dist` in front of it, so put that point ahead of the eye
+    c.pitch = Math.asin(Math.max(-1, Math.min(1, -fw.y))); c.yaw = Math.atan2(-fw.x, -fw.z)
+    const at = pos.clone().addScaledVector(fw, c.dist); c.target = [at.x, at.y, at.z]
+  } else {
+    const th = pose.things.find((x) => x.id === path.who); if (!th) return
+    th.pos = [pos.x, pos.y, pos.z]
+    if (path.face) th.rot = [(Math.atan2(dir.x, dir.z) * 180) / Math.PI, th.rot[1], th.rot[2]]
+  }
+}
+/** A new path starting from the camera's own place, or from a thing's. */
+export function newPath(w: World, who: string): FlyPath {
+  const c = w.cam, eye = new THREE.Vector3().setFromSphericalCoords(c.dist, Math.PI / 2 - c.pitch, c.yaw).add(new THREE.Vector3(...c.target)), th = who === "camera" ? undefined : w.things.find((x) => x.id === who)
+  const start: Vec3 = th ? [...th.pos] : [eye.x, Math.max(1, eye.y), eye.z]
+  return { pts: [start], who, look: "ahead", focus: [...c.target], face: true, closed: false }
 }
 export const newAnim = (): Anim => ({ seconds: 6, loop: true, ease: true, keys: [] })
 export const keyAt = (an: Anim | undefined, t: number) => (an ? an.keys.findIndex((k) => Math.abs(k.t - t) < 0.006) : -1)
+/** Whether there is something to play: two keys to glide between, or a path to travel. */
+export const playable = (an: Anim | undefined): an is Anim => !!an && (an.keys.length > 1 || (!!an.path && an.keys.length > 0 && an.path.pts.length > 1))
