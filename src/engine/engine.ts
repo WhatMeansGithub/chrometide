@@ -191,6 +191,9 @@ export class Engine {
   setWorld(w: World, opts: { soft?: boolean } = {}) { this.world = w; this.touch(opts.soft) }
   setSelected(id: string | null) { this.selected = id }
   setWires(on: boolean) { this.showWires = on }
+  /** Draft: the picture stays a quick coarse view with outlines on everything, and the full render never starts, so placing things is not interrupted. Off, the full render begins again. */
+  draft = false
+  setDraft(on: boolean) { if (on === this.draft) return; this.draft = on; this.touch() }
   setGizmo(g: { mode: GizmoMode; center: [number, number, number]; rot: [number, number, number]; hot: Handle | null } | null) { this.gizmo = g && g.mode !== "off" ? g : null; this.touch(true) }
   /** The view, for the transform tool to find handles in the picture. */
   gizmoView(css: { w: number; h: number }): View {
@@ -424,7 +427,7 @@ export class Engine {
     const key = `${phase}:${this.sample}:${this.target}`; if (key === this.lastStatus) return
     this.lastStatus = key; this.onStatus({ phase, samples: this.sample, target: this.target })
   }
-  get done() { return !this.dirty && !this.moving && this.sample >= this.target }
+  get done() { return !this.dirty && (this.draft || (!this.moving && this.sample >= this.target)) }
 
   private tick = (now: number) => {
     this.raf = requestAnimationFrame(this.tick)
@@ -432,12 +435,13 @@ export class Engine {
     const dt = now - this.lastTick; this.lastTick = now
     const still = now - this.lastChange > 130
     if (this.dirty) {
-      this.dirty = false; this.upload(this.world, this.w, this.h); this.stage = 0; this.sample = 0; this.scan = 0; this.moving = !still
+      this.dirty = false; this.upload(this.world, this.w, this.h); this.stage = 0; this.sample = 0; this.scan = 0; this.moving = !still || this.draft
       if (this.live) { this.moving = true; if (dt > 44) this.liveDiv = Math.min(8, this.liveDiv + 0.5); else if (dt < 26) this.liveDiv = Math.max(1.25, this.liveDiv - 0.08) }
       const linear = this.live ? THREE.LinearFilter : THREE.NearestFilter; if (this.low.texture.magFilter !== linear) { this.low.dispose(); this.low.texture.magFilter = this.low.texture.minFilter = linear }
       this.lowPass(this.live ? this.liveDiv : this.moving ? Math.max(3, Math.round(Math.sqrt((this.w * this.h) / 90000))) : 12); if (!this.moving) this.stage = 1
       this.show(); this.status(); return
     }
+    if (this.draft) return
     if (this.moving) { if (!still) return; this.moving = false }
     if (this.sample >= this.target) { this.status(); return }
     if (this.stage < 3) { this.lowPass([12, 6, 3][this.stage]); this.stage++; this.scan = 0; this.show(); this.status(); return }
