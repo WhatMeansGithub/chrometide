@@ -557,19 +557,23 @@ export class Engine {
   /** A finished picture at any size, in slices so the page stays alive and can show progress. onProgress
    *  may return false to stop early (the promise then rejects with an AbortError). Slices grow or shrink
    *  so no single one keeps the graphics chip busy for long: a slow chip that is kept busy too long is
-   *  reset by the system, and every picture on the page is lost with it. */
-  async still(w: World, width: number, height: number, samples: number, onProgress?: (f: number) => void | boolean): Promise<HTMLCanvasElement> {
+   *  reset by the system, and every picture on the page is lost with it. When a preview canvas is given,
+   *  the picture so far is developed into it after each finished pass (at most every half second), so a
+   *  final render can be watched sharpening. */
+  async still(w: World, width: number, height: number, samples: number, onProgress?: (f: number) => void | boolean, preview?: HTMLCanvasElement): Promise<HTMLCanvasElement> {
     const opt = { depthBuffer: false, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, generateMipmaps: false }
     if (this.lost || !this.ok) throw new Error("The picture cannot be made while the graphics chip is resting. Try again in a moment.")
     const hdr = new THREE.WebGLRenderTarget(width, height, { ...opt, type: this.float ? THREE.HalfFloatType : THREE.UnsignedByteType })
     this.paused = true
     try {
-      let strip = Math.max(8, Math.round(60000 / width)), n = 0, since = performance.now()
+      let strip = Math.max(8, Math.round(60000 / width)), n = 0, since = performance.now(), lastPreview = 0
       for (let s = 0; s < samples; s++) for (let y = 0; y < height;) {
         const rows = Math.min(strip, height - y)
         this.upload(w, width, height)
         this.pass(hdr, width, height, { sample: s, preview: false, ldr: !this.float, blend: 1 / (s + 1), y: height - y - rows, rows })
         y += rows
+        if (preview && y >= height && s < samples - 1 && performance.now() - lastPreview > 500) { // a pass is finished: the average so far is a whole picture
+          const px = await this.readStill(hdr, width, height); this.toCanvas(px, width, height, preview); lastPreview = performance.now() }
         if (++n % 4 === 0) {
           if (onProgress?.((s + y / height) / samples) === false) { const e = new Error("stopped"); e.name = "AbortError"; throw e }
           await new Promise((ok) => setTimeout(ok)); if (this.lost) throw new Error("The graphics chip took a break while making the picture. Try again in a moment.")

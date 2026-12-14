@@ -2,7 +2,7 @@
 // (share, design, loop, save). It measures its own width, not the window's: with the sidebar
 // open or shut the same bar has more or less room. What does not fit folds into "More".
 import * as React from "react"
-import { Check, Clapperboard, Code2, Copy, Disc3, Download, Ellipsis, FolderOpen, GanttChart, LayoutGrid, Link, Redo2, Search, Share2, Sparkles, Undo2 } from "lucide-react"
+import { Camera, Check, Clapperboard, Code2, Copy, Disc3, Download, Ellipsis, FolderOpen, GanttChart, LayoutGrid, Link, Redo2, Search, Share2, Sparkles, Undo2 } from "lucide-react"
 
 import { FEATURES, openEmbed } from "@/features"
 import { pickPhoto } from "@/features/photo-world"
@@ -120,12 +120,14 @@ export function TopBar() {
                 <DropdownMenuItem onClick={redo} disabled={!canRedo}><Redo2 /> Redo</DropdownMenuItem>
                 <DropdownMenuItem onClick={() => patch({ dialog: "find" })}><Search /> Find anything</DropdownMenuItem>
                 <DropdownMenuItem onClick={toggleTimeline} data-testid="more-timeline"><GanttChart /> {timeline ? "Hide the timeline" : "Timeline"}</DropdownMenuItem>
+                <DropdownMenuItem onClick={() => patch({ dialog: "render" })} data-testid="more-render"><Camera /> Final render</DropdownMenuItem>
                 <DropdownMenuItem onClick={() => patch({ dialog: "loop" })} data-testid="more-loop"><Clapperboard /> Loop video</DropdownMenuItem>
                 <DropdownMenuItem onClick={openEmbed} data-testid="more-embed"><Code2 /> Put it on a web page</DropdownMenuItem>
               </DropdownMenuGroup><DropdownMenuSeparator />
               <FileItems say={setNote} />
             </DropdownMenuContent>
           </DropdownMenu>
+          <Tip label="Final render: any size, watch it sharpen, with a time estimate"><Button variant="ghost" size="sm" className="hidden @min-[560px]:inline-flex" onClick={() => patch({ dialog: "render" })} aria-label="Final render" data-testid="open-render"><Camera /><span className="hidden @min-[900px]:inline">Render</span></Button></Tip>
           <Tip label="Save the picture, full size"><Button size="sm" className="glass-primary min-w-[4.5rem]" onClick={() => void save()} aria-label="Save the picture" data-testid="save"><Download />{saving === null ? "Save" : `${Math.round(saving * 100)}%`}</Button></Tip>
         </div>
       </div>

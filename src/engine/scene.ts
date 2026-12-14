@@ -409,6 +409,43 @@ export function roll(w: World, locks: Set<LockKey>, only?: LockKey): World {
   if (!only) out.name = rollName()
   return out
 }
+/** A whole landscape in one throw: land that is always there and always tall, a sea or desert round it, a sky that
+ *  suits the light, and a few strange things standing about. Parts in `locks` stay as they are. */
+export function landscape(w: World, locks: Set<LockKey>): World {
+  const r = luck, pick = <T,>(a: readonly T[]) => a[Math.floor(r() * a.length)], out = clone(w), does = (k: LockKey) => !locks.has(k)
+  const dusk = r() < 0.35, night = r() < 0.15
+  if (does("sky")) {
+    const look = pick(SKIES.filter((s) => (night ? s.stars : !s.stars) && !/space|nebula|paper|ink|chrome/i.test(s.name)))
+    out.sky = skyFrom(look, { ...look.extra, sun: { az: r() * 6.283 - 3.14, el: dusk ? 0.1 + r() * 0.22 : 0.3 + r() * 0.7 }, hazeAmt: 0.3 + r() * 0.4, cloud: 0.2 + r() * 0.6, streak: r(), seed: r() * 40, cloudScale: 0.8 + r() * 0.7,
+      cloud2: r() < 0.3 ? 0.3 + r() * 0.4 : 0, moon: night || r() < 0.2 ? 1 : 0, moonAz: r() * 6.28, moonEl: 0.3 + r() * 0.5, moonSize: 0.05 + r() * 0.06, fog: r() < 0.2 ? 0.3 + r() * 0.4 : 0, rainbow: r() < 0.08 ? 0.9 : 0 })
+  }
+  if (does("sea")) out.sea = seaFrom(pick(SEAS.filter((s) => ["Ocean", "Teal", "Lagoon", "Mercury", "Ink", "Dunes", "Mirror", "Lava"].includes(s.name))), { wave: 0.15 + r() * 0.55, grain: r() * 0.15, scale: 0.7 + r() * 1.0 })
+  if (does("land")) {
+    const range = r() < 0.5, look = pick(LANDS)
+    out.land = landFrom(look, { on: true, mode: range ? "range" : "island", height: 5 + r() * 8, radius: range ? 7 + r() * 5 : 9 + r() * 5, freq: 0.17 + r() * 0.15, ridge: 0.6 + r() * 0.4, seed: r() * 50,
+      terrace: r() < 0.25 ? 0.4 + r() * 0.6 : 0, plateau: r() < 0.2 ? 0.2 + r() * 0.5 : 0, sharp: r() < 0.5 ? 0.2 + r() * 0.5 : 0, flat: false, sculpt: undefined, channel: undefined })
+  }
+  if (does("things")) {
+    const things: Thing[] = [], n = 2 + Math.floor(r() * 5), h = out.land.height, a0 = r() * 6.283
+    const kind = pick(["monoliths", "floaters", "ring", "temple", "trees"] as const)
+    const stone = { ...pick(MATERIALS.filter((x) => ["Black pearl", "Chrome", "Gold", "Marble", "Stone", "Copper", "Jade"].includes(x.name))) }
+    for (let i = 0; i < n; i++) {
+      const a = a0 + (i / n) * 6.283 + (r() - 0.5) * 0.4, d = (kind === "ring" ? 1 : 0.6 + r() * 0.8) * (out.land.radius * 0.5 + 3), x = Math.cos(a) * d, z = Math.sin(a) * d
+      if (kind === "monoliths") { const t = 2 + r() * 3; things.push(thing("box", [x, t + h * 0.3, z], [0.7 + r() * 0.5, t, 0.2 + r() * 0.2], stone, { name: `Monolith ${i + 1}`, round: 0.02, rot: [r() * 40 - 20, 0, 0] })) }
+      else if (kind === "floaters") { const rad = 0.7 + r() * 1.5; things.push(thing(pick(["sphere", "stone", "crag"] as const), [x, h * (0.9 + r() * 0.8) + rad, z], rad, stone, { name: `Floater ${i + 1}`, bob: 0.2 + r() * 0.3 })) }
+      else if (kind === "ring") things.push(thing("sphere", [x, h * 0.5 + 1.2, z], 0.6 + r() * 0.5, stone, { name: `Orb ${i + 1}`, bob: 0.2 }))
+      else if (kind === "temple") { if (i < 4) things.push(thing("cylinder", [x * 0.35, h * 0.45 + 2, z * 0.35], [0.45, 2, 0.45], stone, { name: `Pillar ${i + 1}` })) }
+      else things.push(thing(pick(["tree", "pine"] as const), [x, h * 0.35 + 1, z], [0.9, 1.3, 0.9], mat("Leaf"), { name: `Tree ${i + 1}` }))
+    }
+    if (kind === "temple") things.push(thing("box", [0, h * 0.45 + 4.2, 0], [3, 0.25, 3], stone, { name: "Roof", round: 0.03 }))
+    if (r() < 0.5) things.push(thing("sphere", [(r() - 0.5) * 10, h + 4 + r() * 4, -8 - r() * 8], 1 + r() * 1.4, mat(pick(["Chrome", "Gold", "Glass"])), { name: "Sky orb", bob: 0.3 }))
+    out.things = things
+  }
+  if (does("camera")) out.cam = { ...out.cam, yaw: r() * 6.283, pitch: 0.05 + r() * 0.14, dist: 20 + r() * 8, target: [0, out.land.height * 0.45, 0] }
+  if (out.cutout && !usesCutout(out)) delete out.cutout
+  out.name = rollName()
+  return out
+}
 const N1 = ["Slow", "Glass", "Chrome", "Soft", "Hollow", "Velvet", "Second", "Quiet", "Lunar", "Tidal", "Pale", "Neon", "Salt", "Amber", "Distant", "Paper"]
 const N2 = ["Orbit", "Tide", "Garden", "Signal", "Harbour", "Weather", "Meridian", "Lagoon", "Monument", "Horizon", "Engine", "Archive", "Summer", "Static", "Atlas", "Mirage"]
 export const rollName = () => `${N1[Math.floor(luck() * N1.length)]} ${N2[Math.floor(luck() * N2.length)]}`

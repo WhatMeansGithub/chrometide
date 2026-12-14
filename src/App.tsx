@@ -14,11 +14,12 @@ import { Viewport } from "./ui/Viewport"
 
 // not needed for the first picture: these load when first opened, or quietly once the page is up
 const later = {
-  find: () => import("./ui/CommandBar"), cover: () => import("./ui/Design"), loop: () => import("./ui/Loop"), timeline: () => import("./ui/Timeline"),
+  find: () => import("./ui/CommandBar"), cover: () => import("./ui/Design"), loop: () => import("./ui/Loop"), render: () => import("./ui/Render"), timeline: () => import("./ui/Timeline"),
 }
 const CommandBar = React.lazy(() => later.find().then((m) => ({ default: m.CommandBar })))
 const DesignDialog = React.lazy(() => later.cover().then((m) => ({ default: m.DesignDialog })))
 const LoopDialog = React.lazy(() => later.loop().then((m) => ({ default: m.LoopDialog })))
+const RenderDialog = React.lazy(() => later.render().then((m) => ({ default: m.RenderDialog })))
 const Timeline = React.lazy(() => later.timeline().then((m) => ({ default: m.Timeline })))
 /** Mounted from the first time it is wanted (or once its code has quietly arrived), and kept mounted
  *  after, so a dialog opens at once and can animate shut. */
@@ -72,7 +73,7 @@ export function App() {
           </div>
         </SidebarInset>
       </SidebarProvider>
-      <Later when={warm || dialog === "find"}><CommandBar /></Later><Later when={warm || dialog === "cover"}><DesignDialog /></Later><Later when={warm || dialog === "loop"}><LoopDialog /></Later>
+      <Later when={warm || dialog === "find"}><CommandBar /></Later><Later when={warm || dialog === "cover"}><DesignDialog /></Later><Later when={warm || dialog === "loop"}><LoopDialog /></Later><Later when={warm || dialog === "render"}><RenderDialog /></Later>
       {FEATURES.map((f) => (f.Overlay ? <f.Overlay key={f.id} /> : null))}
     </TooltipProvider>
   )
