@@ -1,6 +1,6 @@
 // The left sidebar: the parts of this world, its things, and worlds to start from.
 import type * as React from "react"
-import { Aperture, AudioLines, BookmarkPlus, Camera, Eye, EyeOff, Image, LayoutGrid, Lock, LockOpen, Mountain, Plus, Sun, Type, Waves, X } from "lucide-react"
+import { Aperture, AudioLines, BookmarkPlus, Camera, Eye, EyeOff, Image, LayoutGrid, Lock, LockOpen, Mountain, Plus, Sun, Type, Waves, X, Anchor } from "lucide-react"
 
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import {
@@ -9,7 +9,7 @@ import {
 } from "@/components/ui/sidebar"
 import { type LockKey, KIND_LABEL } from "@/engine/scene"
 import { WORLDS, WORLD_GROUPS } from "@/engine/worlds"
-import { type Sel, dropFromShelf, editThing, openSaved, patch, replaceWorld, saveToShelf, toggleLock, useApp } from "@/store"
+import { type Sel, dropFromShelf, editThing, openSaved, patch, replaceWorld, saveToShelf, selectedIds, selectThing, toggleLock, useApp } from "@/store"
 
 import { pickCutout } from "@/io"
 import { setSheet } from "./sheet"
@@ -20,7 +20,7 @@ const PARTS: { type: Exclude<Sel["type"], "thing">; label: string; icon: React.C
   { type: "title", label: "Lettering", icon: Type }, { type: "camera", label: "Camera", icon: Camera, lock: "camera" }, { type: "picture", label: "Picture", icon: Image }, { type: "sound", label: "Sound", icon: AudioLines },
 ]
 export function AppSidebar() {
-  const sel = useApp((s) => s.sel), things = useApp((s) => s.world.things), locks = useApp((s) => s.locks), saved = useApp((s) => s.saved)
+  const picked = useApp((s) => selectedIds(s).join()).split(","), sel = useApp((s) => s.sel), things = useApp((s) => s.world.things), locks = useApp((s) => s.locks), saved = useApp((s) => s.saved)
   const sky = useApp((s) => s.world.sky), sea = useApp((s) => s.world.sea)
   // on a phone the sidebar is a sheet: picking something closes it and opens that thing's dials
   const { isMobile, setOpenMobile } = useSidebar()
@@ -59,8 +59,8 @@ export function AppSidebar() {
             {things.length === 0 && <p className="px-2 py-1 text-[12px] text-muted-foreground group-data-[collapsible=icon]:hidden">Nothing floating here yet. Press + to add a shape.</p>}
             {things.map((t) => { const I = t.kind === "light" ? LIGHT_ICON[t.light?.type ?? "radial"] : KIND_ICON[t.kind]; return (
               <SidebarMenuItem key={t.id}>
-                <SidebarMenuButton size="sm" isActive={sel.type === "thing" && sel.id === t.id} tooltip={t.name} onClick={() => pick({ type: "thing", id: t.id })} className={t.hidden ? "opacity-50" : ""}>
-                  <I /><span className="truncate">{t.name}</span>{t.role !== "solid" && <span className="ml-1 rounded-sm bg-muted px-1 text-[10px] text-muted-foreground">{t.role === "cut" ? "cuts" : "overlap"}</span>}
+                <SidebarMenuButton size="sm" isActive={picked.includes(t.id)} tooltip={t.name} onClick={(e) => { if (e.ctrlKey || e.metaKey || e.shiftKey) selectThing(t.id, true); else pick({ type: "thing", id: t.id }) }} className={t.hidden ? "opacity-50" : ""}>
+                  <I /><span className="truncate">{t.name}</span>{t.parent && <Anchor className="size-3 shrink-0 text-muted-foreground" aria-label="Anchored" />}{t.role !== "solid" && <span className="ml-1 rounded-sm bg-muted px-1 text-[10px] text-muted-foreground">{t.role === "cut" ? "cuts" : "overlap"}</span>}
                   <span className="ml-auto mr-6 size-2.5 shrink-0 rounded-full ring-1 ring-border" style={{ background: t.mat.color }} />
                 </SidebarMenuButton>
                 <SidebarMenuAction showOnHover={!t.hidden} onClick={() => editThing(t.id, "hide", (k) => { k.hidden = !k.hidden })} aria-label={t.hidden ? `Show ${t.name}` : `Hide ${t.name}`}>{t.hidden ? <EyeOff /> : <Eye />}</SidebarMenuAction>

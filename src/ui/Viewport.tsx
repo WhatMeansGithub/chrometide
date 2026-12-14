@@ -2,7 +2,7 @@
 // push the land up and down.
 import * as React from "react"
 import * as THREE from "three"
-import { Paintbrush, ImagePlus, Box, Boxes, Type, Circle, Cone, Copy, Cylinder, Dices, Diamond, Donut, Droplet, Hand, Lock, LockOpen, Mountain, Plus, Scissors, SlidersHorizontal, Sparkles, Trash2, TreeDeciduous, TreePine, Triangle, ArrowDownToLine, Disc, X, Lightbulb, Flashlight, SunDim, RectangleHorizontal } from "lucide-react"
+import { Paintbrush, ImagePlus, Box, Boxes, Type, Circle, Cone, Copy, Cylinder, Dices, Diamond, Donut, Droplet, Hand, Lock, LockOpen, Mountain, Plus, Scissors, SlidersHorizontal, Sparkles, Trash2, TreeDeciduous, TreePine, Triangle, ArrowDownToLine, Disc, X, Lightbulb, Flashlight, SunDim, RectangleHorizontal, Move3d, Rotate3d, Scale3d, MousePointer2 } from "lucide-react"
 
 import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
@@ -18,7 +18,8 @@ import { pickCutout } from "@/io"
 import { WordBox } from "@/features/word-world"
 import { SHAPE_BY_ID, SHAPES } from "@/engine/shapes"
 import { useIsMobile } from "@/hooks/use-mobile"
-import { addTerrain, selectedTerrainId, editTerrain, addThing, duplicateThing, edit, editThing, engine, get, patch, removeThing, rollDice, selectedThing, setEngine, shareLink, toggleLock, undo, useApp } from "@/store"
+import { addTerrain, selectedTerrainId, editTerrain, addThing, duplicateThing, edit, editThing, engine, get, moveThings, patch, removeThing, rollDice, selectedIds, selectedThing, selectThing, setEngine, shareLink, toggleLock, undo, useApp } from "@/store"
+import { type GizmoDrag, type GizmoMode, type Handle, beginDrag, dragTo, hitGizmo } from "@/engine/gizmo"
 
 import { WELCOME_KEY, toggleSheet, useSheet } from "./sheet"
 
@@ -74,7 +75,7 @@ function sculptAt(id: string | undefined, x: number, z: number, tool: SculptTool
 export function Viewport() {
   const world = useApp((s) => s.world), sel = useApp((s) => s.sel), quality = useApp((s) => s.quality), wires = useApp((s) => s.wires), mask = useApp((s) => s.mask)
   const locks = useApp((s) => s.locks), rolls = useApp((s) => s.rolls), status = useApp((s) => s.status), sculpt = useApp((s) => s.sculpt)
-  const picked = useApp(selectedThing)
+  const picked = useApp(selectedThing), many = useApp((s) => selectedIds(s).length)
   const canUndo = useApp(s => s.past.length > 0)
   const [brushId, setBrushId] = React.useState<string | null>(null)
   const painting = !!picked && brushId === picked.id
@@ -123,7 +124,16 @@ export function Viewport() {
   }, [css])
 
   // ---------- touching the picture ----------
-  const drag = React.useRef<null | { mode: "orbit" | "thing" | "sun" | "sculpt" | "pan" | "paint"; id?: string; x: number; y: number; moved: boolean; planeY: number; off: [number, number]; hit: string }>(null)
+  const drag = React.useRef<null | { mode: "orbit" | "thing" | "sun" | "sculpt" | "pan" | "paint" | "gizmo"; id?: string; x: number; y: number; moved: boolean; planeY: number; off: [number, number]; hit: string; ids?: string[]; start?: [number, number, number]; applied?: [number, number, number]; g?: GizmoDrag; starts?: Record<string, { rot: [number, number, number]; size: [number, number, number] }> }>(null)
+  const [hot, setHot] = React.useState<Handle | null>(null)
+  const gizmo = useApp((s) => s.gizmo), picks = useApp((s) => selectedIds(s).join())
+  // the transform tool sits on the main picked thing (in the middle of them all when several move)
+  React.useEffect(() => {
+    const s = get(), ids = selectedIds(s), main = s.world.things.find((t) => s.sel.type === "thing" && t.id === s.sel.id)
+    if (!engine || !main || main.hidden || gizmo === "off" || (main.kind === "light" && main.light?.type === "parallel")) { engine?.setGizmo(null); return }
+    const things = s.world.things.filter((t) => ids.includes(t.id)), mid = (i: number) => things.reduce((a, t) => a + t.pos[i], 0) / Math.max(1, things.length)
+    engine.setGizmo({ mode: gizmo, center: gizmo === "move" ? [mid(0), mid(1), mid(2)] : main.pos, rot: main.rot, hot })
+  }, [world, sel, picks, gizmo, hot, engine])
   const pendingTouchStamp = React.useRef<ReturnType<Engine["pick"]> | null>(null)
   const pts = React.useRef(new Map<number, [number, number]>()); const pinch = React.useRef(0)
   const at = (e: { clientX: number; clientY: number }) => { const r = canvas.current!.getBoundingClientRect(); return [(e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height] as const }
@@ -159,9 +169,19 @@ export function Viewport() {
       else stamp(hit)
       return
     }
+    // the handles of the transform tool come first, so they can be grabbed over what is behind them
+    const gs = get(), main = gs.sel.type === "thing" ? w.things.find((x) => x.id === (gs.sel as { id: string }).id) : undefined
+    if (main && gs.gizmo !== "off" && !main.hidden && !(e.ctrlKey || e.metaKey)) {
+      const ids = selectedIds(gs), things = w.things.filter((t) => ids.includes(t.id)), mid = (i: number) => things.reduce((a, t) => a + t.pos[i], 0) / Math.max(1, things.length)
+      const center = new THREE.Vector3(...(gs.gizmo === "move" ? [mid(0), mid(1), mid(2)] as [number, number, number] : main.pos)), view = engine.gizmoView({ w: css.w, h: css.h })
+      const h = hitGizmo(view, gs.gizmo, center, main.rot, nx, ny), g = h && beginDrag(view, h, center, main.rot, nx, ny, gs.gizmo)
+      if (h && g) { drag.current = { ...d, mode: "gizmo", id: main.id, ids, g, starts: Object.fromEntries(things.map((t) => [t.id, { rot: [...t.rot] as [number, number, number], size: [...t.size] as [number, number, number] }])) }; setHot(h); return }
+    }
     if (hit?.kind === "thing" && hit.id) {
-      const t = w.things.find((x) => x.id === hit.id)!; patch({ sel: { type: "thing", id: t.id } })
-      const p = onPlane(nx, ny, t.pos[1]); drag.current = { ...d, mode: "thing", id: t.id, planeY: t.pos[1], off: p ? [t.pos[0] - p.x, t.pos[2] - p.z] : [0, 0] }; return
+      const t = w.things.find((x) => x.id === hit.id)!
+      if (e.ctrlKey || e.metaKey) { selectThing(t.id, true); drag.current = null; return } // add to the picked things, or take out
+      const already = selectedIds(get()).includes(t.id); if (!already) selectThing(t.id); else patch({ sel: { type: "thing", id: t.id }, picks: selectedIds(get()) })
+      const p = onPlane(nx, ny, t.pos[1]); drag.current = { ...d, mode: "thing", id: t.id, ids: selectedIds(get()), start: [...t.pos], applied: [0, 0, 0], planeY: t.pos[1], off: p ? [t.pos[0] - p.x, t.pos[2] - p.z] : [0, 0] }; return
     }
     if (hit?.kind === "land" && get().sel.type === "land" && hit.id === selectedTerrainId(get()) && get().sculpt.tool !== "off") { drag.current = { ...d, mode: "sculpt" }; sculptAt(hit.id, hit.point[0], hit.point[2], get().sculpt.tool as SculptTool, get().sculpt.size); return }
     if (hit?.kind === "sky") { const { rd } = engine.ray(nx, ny), s = w.sky.sun
@@ -191,9 +211,21 @@ export function Viewport() {
     }
     if (d.mode === "orbit") edit("orbit", (w) => { w.cam.yaw -= dx * 0.006; w.cam.pitch = Math.max(0.01, Math.min(1.5, w.cam.pitch + dy * 0.004)) })
     else if (d.mode === "pan") edit("pan", (w) => { const b = engine!.ray(0.5, 0.5).basis, k = w.cam.dist * 0.0016; w.cam.target = [w.cam.target[0] - b.rt.x * dx * k + b.up.x * dy * k, Math.max(0, w.cam.target[1] - b.rt.y * dx * k + b.up.y * dy * k), w.cam.target[2] - b.rt.z * dx * k + b.up.z * dy * k] })
-    else if (d.mode === "thing" && d.id && d.moved) {
-      if (e.altKey || e.shiftKey) editThing(d.id, "lift", (t) => { t.pos[1] = Math.max(-20, t.pos[1] - dy * get().world.cam.dist * 0.0022) })
-      else { const q = onPlane(nx, ny, d.planeY); if (q) editThing(d.id, "move", (t) => { t.pos[0] = q.x + d.off[0]; t.pos[2] = q.z + d.off[1] }) }
+    else if (d.mode === "gizmo" && d.g && d.ids && d.starts) {
+      const r = dragTo(engine.gizmoView({ w: css.w, h: css.h }), d.g, nx, ny); if (!r) return
+      if (r.shift) moveThings(d.ids, "gizmo-move", [r.shift.x, r.shift.y, r.shift.z])
+      else if (r.degrees !== undefined) edit("gizmo-turn", (w) => { for (const id of d.ids!) { const t = w.things.find((x) => x.id === id); if (t) { t.rot[d.g!.handle.axis] += r.degrees!; t.rot[d.g!.handle.axis] = ((t.rot[d.g!.handle.axis] + 180) % 360 + 360) % 360 - 180 } } })
+      else if (r.factor !== undefined) edit("gizmo-size", (w) => { for (const id of d.ids!) { const t = w.things.find((x) => x.id === id), s0 = d.starts![id]; if (!t || !s0) continue
+        if (d.g!.handle.kind === "scaleAll") t.size = s0.size.map((v) => Math.max(0.02, v * r.factor!)) as typeof t.size
+        else t.size[d.g!.handle.axis] = Math.max(0.02, s0.size[d.g!.handle.axis] * r.factor!) } })
+    }
+    else if (d.mode === "thing" && d.id && d.moved && d.ids && d.start && d.applied) {
+      // the picked things move together: the one grabbed goes where the pointer is, and the rest keep their places around it
+      const cur = get().world.things.find((x) => x.id === d.id); if (!cur) return
+      let to: [number, number, number] | null = null
+      if (e.altKey || e.shiftKey) to = [cur.pos[0], Math.max(-20, cur.pos[1] - dy * get().world.cam.dist * 0.0022), cur.pos[2]]
+      else { const q = onPlane(nx, ny, d.planeY); if (q) to = [q.x + d.off[0], cur.pos[1], q.z + d.off[1]] }
+      if (to) { const step: [number, number, number] = [to[0] - cur.pos[0], to[1] - cur.pos[1], to[2] - cur.pos[2]]; if (step.some((v) => v)) moveThings(d.ids, "move", step) }
     }
     else if (d.mode === "sun") { const { rd } = engine.ray(nx, ny); edit("sun", (w) => { w.sky.sun = { az: Math.atan2(rd.x, rd.z), el: Math.max(0.02, Math.asin(Math.max(-1, Math.min(1, rd.y)))) } }) }
     else if (d.mode === "sculpt") { const h = engine.pick(nx, ny); if (h && ((h.kind === "land" && h.id === d.id) || h.kind === "sea")) sculptAt(d.id, h.point[0], h.point[2], get().sculpt.tool as SculptTool, get().sculpt.size) }
@@ -201,11 +233,20 @@ export function Viewport() {
   const up = (e: React.PointerEvent) => {
     if (e.type === "pointerup" && drag.current?.mode === "paint" && pendingTouchStamp.current) stamp(pendingTouchStamp.current)
     pendingTouchStamp.current = null
-    pts.current.delete(e.pointerId); pinch.current = pinchDistance(); const d = drag.current; drag.current = null
+    pts.current.delete(e.pointerId); pinch.current = pinchDistance(); const d = drag.current; drag.current = null; setHot(null)
     if (d && !d.moved && d.mode === "orbit") { const k = d.hit; if (k === "land") patch({ sel: { type: "land", id: d.id } }); else if (k === "sky" || k === "sea" || k === "title") patch({ sel: { type: k } }) }
   }
   const wheel = React.useCallback((e: WheelEvent) => { e.preventDefault(); edit("zoom", (w) => { w.cam.dist = Math.max(3, Math.min(120, w.cam.dist * Math.exp(e.deltaY * 0.0012))) }) }, [])
   React.useEffect(() => { const c = canvas.current!; c.addEventListener("wheel", wheel, { passive: false }); return () => c.removeEventListener("wheel", wheel) }, [wheel])
+  // the handle under the pointer lights up before it is grabbed
+  const hover = (e: React.PointerEvent) => {
+    if (!engine || drag.current || e.pointerType === "touch") return
+    const gs = get(), main = gs.sel.type === "thing" ? gs.world.things.find((x) => x.id === (gs.sel as { id: string }).id) : undefined
+    if (!main || gs.gizmo === "off") { if (hot) setHot(null); return }
+    const [nx, ny] = at(e), ids = selectedIds(gs), things = gs.world.things.filter((t) => ids.includes(t.id)), mid = (i: number) => things.reduce((a, t) => a + t.pos[i], 0) / Math.max(1, things.length)
+    const h = hitGizmo(engine.gizmoView({ w: css.w, h: css.h }), gs.gizmo, new THREE.Vector3(...(gs.gizmo === "move" ? [mid(0), mid(1), mid(2)] as [number, number, number] : main.pos)), main.rot, nx, ny)
+    if ((h?.kind ?? "") + (h?.axis ?? "") !== (hot?.kind ?? "") + (hot?.axis ?? "")) setHot(h)
+  }
   const dbl = (e: React.MouseEvent) => { if (!engine || painting) return; const [nx, ny] = at(e), h = engine.pick(nx, ny); if (h && h.kind !== "sky") edit("focus", (w) => { w.cam.focus = Math.max(0.5, h.dist) }) }
 
   const pct = status.phase === "done" ? 1 : status.samples / Math.max(1, status.target)
@@ -213,7 +254,7 @@ export function Viewport() {
     <div ref={box} className="relative flex min-h-0 flex-1 flex-col items-center justify-center gap-3 overflow-hidden max-md:pb-2" data-testid="viewport">
       <div className="relative shadow-[0_30px_80px_-30px_rgba(0,0,0,.8)] ring-1 ring-white/10" style={{ width: css.w, height: css.h }}>
         <canvas ref={canvas} className={cn("block size-full touch-none rounded-[3px]", painting || (sculpt.tool !== "off" && sel.type === "land") ? "cursor-crosshair" : "cursor-grab active:cursor-grabbing")}
-          onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onDoubleClick={dbl} onContextMenu={(e) => e.preventDefault()} aria-label="The world. Drag to look around." />
+          onPointerDown={down} onPointerMove={(e) => { move(e); hover(e) }} onPointerUp={up} onPointerCancel={up} onDoubleClick={dbl} onContextMenu={(e) => e.preventDefault()} aria-label="The world. Drag to look around." />
         <div className="pointer-events-none absolute inset-x-0 bottom-0 h-0.5 overflow-hidden rounded-b-[3px]">
           <div className="h-full bg-white/70 transition-[width,opacity] duration-300" style={{ width: `${pct * 100}%`, opacity: status.phase === "done" ? 0 : 1 }} />
         </div>
@@ -224,7 +265,11 @@ export function Viewport() {
       {/* what you can do to the selected thing, right where it is */}
       {picked && (
         <div className="glass-panel absolute top-3 left-1/2 z-10 flex max-w-[calc(100%-1rem)] -translate-x-1/2 items-center gap-0.5 rounded-lg p-1" role="toolbar" aria-label={`${picked.name}: quick actions`} data-testid="thing-bar">
-          <span className="max-w-40 truncate px-2 text-[12.5px] font-medium">{picked.name}</span>
+          <span className="max-w-40 truncate px-2 text-[12.5px] font-medium">{picked.name}{many > 1 && <span className="ml-1.5 font-mono text-[10px] text-muted-foreground">+{many - 1}</span>}</span>
+          <div className="mr-0.5 flex items-center gap-0.5 border-r border-border/60 pr-1" role="group" aria-label="Transform tool" data-testid="gizmo-modes">
+            {([["off", "No handles (Q)", MousePointer2], ["move", "Move: drag an arrow (W)", Move3d], ["rotate", "Turn: drag a ring (E)", Rotate3d], ["scale", "Resize: drag a box (R)", Scale3d]] as const).map(([m, label, I]) =>
+              <Tip key={m} label={label}><Button variant={gizmo === m ? "glass" : "ghost"} size="icon-sm" aria-pressed={gizmo === m} aria-label={label} data-testid={`gizmo-${m}`} onClick={() => patch({ gizmo: m as GizmoMode })}><I /></Button></Tip>)}
+          </div>
           <Tip label={picked.role === "cut" ? "It cuts a hole now: make it solid again" : "Cut a hole with it in what it touches"}><Button variant={picked.role === "cut" ? "glass" : "ghost"} size="icon-sm" aria-pressed={picked.role === "cut"} aria-label="Cut a hole with it" onClick={() => editThing(picked.id, "role", (t) => { t.role = t.role === "cut" ? "solid" : "cut" })}><Scissors /></Button></Tip>
           <Tip label="Rest it on the ground"><Button variant="ghost" size="icon-sm" aria-label="Rest it on the ground" onClick={() => { const g = engine?.groundAt(picked.pos[0], picked.pos[2]) ?? 0; editThing(picked.id, "land", (t) => { t.pos[1] = g + t.size[1] }) }}><ArrowDownToLine /></Button></Tip>
           <Tip label="Drag across land or water to paint copies"><Button variant={painting ? "glass" : "ghost"} size="sm" aria-pressed={painting} onClick={() => setBrushId(painting ? null : picked.id)}><Paintbrush /> Paint copies</Button></Tip>

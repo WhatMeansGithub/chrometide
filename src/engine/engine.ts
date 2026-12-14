@@ -5,6 +5,7 @@ import * as THREE from "three"
 
 import { LH, LW, glyphLayer, titleField } from "./lettering"
 import { type Land, type Camera, MAX_TERRAINS, type Material, type Thing, type World, FALLOFFS, KINDS, LIGHT_TYPES, ROLES, SEA_KINDS, TEXTURES, lightSpec } from "./scene"
+import { AXIS_COLOR, HOT_COLOR, RING_STEPS, type GizmoMode, gizmoUnit, handleAxes, handleKey, ringPoints, type Handle, type View } from "./gizmo"
 import { DISPLAY_FRAG, MAT_COLS, MAXL, MAXO, TRACE_FRAG, VERT } from "./shader"
 import { SHAPES, SHAPE_BY_ID } from "./shapes"
 
@@ -92,6 +93,9 @@ export class Engine {
   private stage = 0; private sample = 0; private scan = 0; private rows = 48; private target = 16
   private raf = 0; private lastTick = 0; private paused = false
   private selected: string | null = null; private showWires = true
+  /** the transform tool: drawn on the thing it is set on, in the world's own axes */
+  private gizmo: { mode: GizmoMode; center: [number, number, number]; rot: [number, number, number]; hot: Handle | null } | null = null
+  private gizmoGroup = new THREE.Group(); private gizmoKey = ""
   time = 0
   onStatus: (s: Status) => void = () => {}
   private lastStatus = ""
@@ -187,6 +191,48 @@ export class Engine {
   setWorld(w: World, opts: { soft?: boolean } = {}) { this.world = w; this.touch(opts.soft) }
   setSelected(id: string | null) { this.selected = id }
   setWires(on: boolean) { this.showWires = on }
+  setGizmo(g: { mode: GizmoMode; center: [number, number, number]; rot: [number, number, number]; hot: Handle | null } | null) { this.gizmo = g && g.mode !== "off" ? g : null; this.touch(true) }
+  /** The view, for the transform tool to find handles in the picture. */
+  gizmoView(css: { w: number; h: number }): View {
+    return { ray: (nx, ny) => { const r = this.ray(nx, ny); return { ro: r.ro, rd: r.rd } }, px: css,
+      project: (p) => { this.syncWireCam(); const v = p.clone().project(this.wireCam); return [v.x * 0.5 + 0.5, 0.5 - v.y * 0.5, v.z] } }
+  }
+  private syncWireCam() {
+    const w = this.world!, b = camBasis(w.cam), mn = Math.min(this.w, this.h); b.pos.y = Math.max(b.pos.y, 0.25)
+    const c = this.wireCam; c.fov = THREE.MathUtils.radToDeg(2 * Math.atan(this.h / mn / b.focal)); c.aspect = this.w / this.h; c.near = 0.05; c.far = 4000
+    c.position.copy(b.pos); c.up.copy(b.up); c.lookAt(b.pos.clone().add(b.fw)); c.updateProjectionMatrix(); c.updateMatrixWorld()
+  }
+  /** Build, place and colour the handles for the current gizmo. */
+  private placeGizmo(view: View) {
+    const g = this.gizmo; const grp = this.gizmoGroup
+    if (!g) { this.wireScene.remove(grp); return }
+    if (grp.parent !== this.wireScene) this.wireScene.add(grp)
+    const key = `${g.mode}:${handleKey(g.hot)}`
+    if (key !== this.gizmoKey) {
+      this.gizmoKey = key
+      for (const c of [...grp.children]) { grp.remove(c); const m = c as THREE.Mesh; m.geometry?.dispose(); (m.material as THREE.Material)?.dispose() }
+      const mat = (i: number, kind: Handle["kind"]) => new THREE.MeshBasicMaterial({ color: g.hot && g.hot.kind === kind && g.hot.axis === i ? HOT_COLOR : AXIS_COLOR[i], depthTest: false, transparent: true, opacity: 0.95 })
+      const line = (a: THREE.Vector3, b: THREE.Vector3, i: number, kind: Handle["kind"]) => { const l = new THREE.Line(new THREE.BufferGeometry().setFromPoints([a, b]), new THREE.LineBasicMaterial({ color: (mat(i, kind).color as THREE.Color).getHex(), depthTest: false, transparent: true })); l.renderOrder = 1000; l.userData.axis = i; return l }
+      for (let i = 0; i < 3; i++) {
+        const unit = i === 0 ? new THREE.Vector3(1, 0, 0) : i === 1 ? new THREE.Vector3(0, 1, 0) : new THREE.Vector3(0, 0, 1)
+        if (g.mode === "rotate") {
+          const pts = ringPoints(new THREE.Vector3(0, 0, 1), new THREE.Vector3(), 1); const lp = new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: (mat(i, "rotate").color as THREE.Color).getHex(), depthTest: false, transparent: true }))
+          lp.renderOrder = 1000; lp.userData.axis = i; lp.userData.ring = true; grp.add(lp)
+        } else {
+          const kind = g.mode === "move" ? "move" : "scale"; grp.add(line(new THREE.Vector3(), unit.clone().multiplyScalar(1.1), i, kind))
+          const tip = g.mode === "move" ? new THREE.Mesh(new THREE.ConeGeometry(0.09, 0.3, 12), mat(i, kind)) : new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.16, 0.16), mat(i, kind))
+          tip.renderOrder = 1001; tip.userData.axis = i; tip.userData.tip = true; grp.add(tip)
+        }
+      }
+      if (g.mode === "scale") { const m = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.2, 0.2), new THREE.MeshBasicMaterial({ color: g.hot?.kind === "scaleAll" ? HOT_COLOR : 0xffffff, depthTest: false, transparent: true, opacity: 0.9 })); m.renderOrder = 1001; grp.add(m) }
+    }
+    const center = new THREE.Vector3(...g.center), u = gizmoUnit(view, center), axes = handleAxes(g.mode, g.rot)
+    grp.position.copy(center); grp.scale.setScalar(u); grp.quaternion.identity()
+    for (const c of grp.children) { const i = c.userData.axis as number | undefined; if (i === undefined) continue
+      if (c.userData.ring) c.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), axes[i])
+      else if (c.userData.tip) { c.position.copy(axes[i]).multiplyScalar(g.mode === "move" ? 1.15 : 1.1); c.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), axes[i]) }
+      else c.quaternion.setFromUnitVectors(i === 0 ? new THREE.Vector3(1, 0, 0) : i === 1 ? new THREE.Vector3(0, 1, 0) : new THREE.Vector3(0, 0, 1), axes[i]) }
+  }
   /** Something changed: go back to the quick picture and start sharpening again once it is still. */
   touch(soft = false) { this.dirty = true; if (!soft) this.lastChange = performance.now() }
 
@@ -368,10 +414,9 @@ export class Engine {
       const mat = l.material as THREE.LineBasicMaterial; const sel = t.id === this.selected
       mat.color.set(sel ? (t.role === "cut" ? 0xff7a5c : 0xffffff) : lit ? 0xffd27a : 0x9fe8ff); mat.opacity = sel ? 0.95 : lit ? 0.7 : 0.45; l.visible = true }
     for (const [id, l] of this.wires) if (!want.has(id)) { l.visible = false; if (!w.things.some((t) => t.id === id)) { this.wireScene.remove(l); l.geometry.dispose(); (l.material as THREE.Material).dispose(); this.wires.delete(id) } }
-    if (!want.size) return
-    const b = camBasis(w.cam), mn = Math.min(this.w, this.h); b.pos.y = Math.max(b.pos.y, 0.25)
-    const c = this.wireCam; c.fov = THREE.MathUtils.radToDeg(2 * Math.atan(this.h / mn / b.focal)); c.aspect = this.w / this.h; c.near = 0.05; c.far = 4000
-    c.position.copy(b.pos); c.up.copy(b.up); c.lookAt(b.pos.clone().add(b.fw)); c.updateProjectionMatrix()
+    if (!want.size && !this.gizmo) { this.wireScene.remove(this.gizmoGroup); return }
+    this.syncWireCam(); const c = this.wireCam
+    this.placeGizmo(this.gizmoView({ w: this.w, h: this.h }))
     this.r.setRenderTarget(null); this.r.render(this.wireScene, c)
   }
   private status() {

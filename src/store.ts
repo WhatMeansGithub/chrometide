@@ -5,13 +5,18 @@ import type { Engine, Status } from "./engine/engine"
 import { type DesignOpts, designOpts } from "./design/opts"
 import { at, keyAt, newAnim, pose } from "./engine/anim"
 import { type Land, type LockKey, LANDS, MAX_TERRAINS, landFrom, type Thing, type World, MAX_THINGS, STARTERS, clone, decodeWorld, encodeWorld, newId, readCode, roll, usesCutout } from "./engine/scene"
+import type { GizmoMode } from "./engine/gizmo"
 import { keep, recall } from "./lib/keep"
 import { notify } from "./notice"
 
 export type Sel = { type: "sky" | "sea" | "title" | "camera" | "picture" | "sound" } | { type: "land"; id?: string } | { type: "thing"; id: string }
 export interface Saved { id: string; name: string; code: string; thumb: string; at: number }
 export interface State {
-  world: World; sel: Sel; locks: LockKey[]; past: World[]; future: World[]
+  world: World; sel: Sel; locks: LockKey[];
+  /** every thing that is picked when several are (the one in sel is the main one, the others follow it); read it through selectedIds */
+  picks: string[]
+  /** which handles the transform tool shows on the picked thing */
+  gizmo: GizmoMode; past: World[]; future: World[]
   quality: number; status: Status; saved: Saved[]; sculpt: { tool: "off" | "raise" | "lower" | "smooth" | "erode"; size: number }
   wires: boolean; mask: number; dialog: null | "cover" | "loop" | "find" | "gallery"; rolls: number
   playhead: number; playing: boolean; timeline: boolean; phase: number | null
@@ -28,14 +33,14 @@ const loadSaved = (): Saved[] => {
 }
 
 let state: State = {
-  world: STARTERS[0](), sel: { type: "sky" }, locks: [], past: [], future: [], quality: 1,
+  world: STARTERS[0](), sel: { type: "sky" }, picks: [], gizmo: "move", locks: [], past: [], future: [], quality: 1,
   status: { phase: "blocks", samples: 0, target: 16 }, saved: loadSaved(), sculpt: { tool: "off", size: 0.12 },
   wires: true, mask: 0, dialog: null, rolls: 0, playhead: 0, playing: false, timeline: false, phase: null, song: null, sounding: false, mic: false, design: designOpts({ format: "cd" }),
 }
 const subs = new Set<() => void>()
 const emit = () => subs.forEach((f) => f())
 export const get = () => state
-export function patch(p: Partial<State>) { state = { ...state, ...p }; emit() }
+export function patch(p: Partial<State>) { if (p.sel && !p.picks) p = { ...p, picks: [] } /* choosing something new drops the old group */; state = { ...state, ...p }; emit() }
 export function useApp<T>(pick: (s: State) => T): T {
   return React.useSyncExternalStore((f) => { subs.add(f); return () => subs.delete(f) }, () => pick(state))
 }
@@ -89,12 +94,56 @@ export function removeTerrain(id: string) {
 }
 
 export const selectedThing = (s: State): Thing | undefined => (s.sel.type === "thing" ? s.world.things.find((t) => t.id === (s.sel as { id: string }).id) : undefined)
-export function editThing(id: string, label: string, fn: (t: Thing) => void) { edit(`${label}:${id}`, (w) => { const t = w.things.find((x) => x.id === id); if (t) fn(t) }) }
+/** Things anchored to a thing (and the things anchored to those) follow it when it moves. They keep their own turn and size. */
+function carry(w: World, id: string, d: Thing["pos"], skip: Set<string>, seen = new Set<string>([id])) {
+  for (const c of w.things) if (c.parent === id && !seen.has(c.id) && !skip.has(c.id)) { seen.add(c.id); c.pos = [c.pos[0] + d[0], c.pos[1] + d[1], c.pos[2] + d[2]]; carry(w, c.id, d, skip, seen) }
+}
+export function editThing(id: string, label: string, fn: (t: Thing) => void) {
+  edit(`${label}:${id}`, (w) => { const t = w.things.find((x) => x.id === id); if (!t) return
+    const was = [...t.pos] as Thing["pos"]; fn(t); const d: Thing["pos"] = [t.pos[0] - was[0], t.pos[1] - was[1], t.pos[2] - was[2]]
+    if (d.some((x) => x)) carry(w, id, d, new Set()) })
+}
+/** Move several things by the same amount, with whatever is anchored to them. */
+export function moveThings(ids: string[], label: string, d: Thing["pos"]) {
+  edit(label, (w) => { const moving = new Set(ids)
+    for (const id of ids) { const t = w.things.find((x) => x.id === id); if (t) t.pos = [t.pos[0] + d[0], t.pos[1] + d[1], t.pos[2] + d[2]] }
+    for (const id of ids) carry(w, id, d, moving) })
+}
+/** Line things up with a reference thing: fn moves one thing to meet it. Anchored things go along. */
+export function alignThings(ids: string[], refId: string, fn: (t: Thing, ref: Thing) => void) {
+  edit("align", (w) => { const ref = w.things.find((x) => x.id === refId); if (!ref) return; const moving = new Set(ids)
+    for (const id of ids) { if (id === refId) continue; const t = w.things.find((x) => x.id === id); if (!t) continue
+      const was = [...t.pos] as Thing["pos"]; fn(t, ref); const d: Thing["pos"] = [t.pos[0] - was[0], t.pos[1] - was[1], t.pos[2] - was[2]]; if (d.some((v) => v)) carry(w, id, d, moving) } })
+}
+/** Space things evenly along an axis (0 across, 1 up, 2 in depth), between the two furthest apart. */
+export function distributeThings(ids: string[], axis: 0 | 1 | 2) {
+  edit("distribute", (w) => { const ts = ids.map((id) => w.things.find((x) => x.id === id)).filter((t): t is Thing => !!t).sort((a, b) => a.pos[axis] - b.pos[axis]); if (ts.length < 3) return
+    const lo = ts[0].pos[axis], hi = ts[ts.length - 1].pos[axis], moving = new Set(ids)
+    ts.forEach((t, i) => { const to = lo + ((hi - lo) * i) / (ts.length - 1), d: Thing["pos"] = [0, 0, 0]; d[axis] = to - t.pos[axis]; t.pos[axis] = to; if (d[axis]) carry(w, t.id, d, moving) }) })
+}
+export const selectedIds = (s: State): string[] => s.sel.type !== "thing" ? [] : s.picks.includes(s.sel.id) ? s.picks.filter((id) => s.world.things.some((t) => t.id === id)) : [s.sel.id]
+export const selectedThings = (s: State): Thing[] => selectedIds(s).map((id) => s.world.things.find((t) => t.id === id)).filter((t): t is Thing => !!t)
+/** Pick a thing. With `more`, add it to what is picked (or take it out again if it already is). */
+export function selectThing(id: string, more = false) {
+  const cur = selectedIds(state)
+  if (!more) { patch({ sel: { type: "thing", id }, picks: [id] }); return }
+  if (cur.includes(id)) { const rest = cur.filter((x) => x !== id); patch(rest.length ? { sel: { type: "thing", id: rest[rest.length - 1] }, picks: rest } : { sel: { type: "sky" }, picks: [] }) }
+  else patch({ sel: { type: "thing", id }, picks: [...cur, id] })
+}
+export function selectAllThings() { const ids = state.world.things.filter((t) => !t.hidden).map((t) => t.id); if (ids.length) patch({ sel: { type: "thing", id: ids[ids.length - 1] }, picks: ids }) }
+/** True if anchoring `id` to `to` would make a thing follow itself. */
+export const wouldLoop = (w: World, id: string, to: string) => { for (let at: string | undefined = to, n = 0; at && n < 100; n++) { if (at === id) return true; at = w.things.find((t) => t.id === at)?.parent } return false }
+/** Anchor things to another (or let go, with undefined): they follow it when it is moved. */
+export function anchorThings(ids: string[], to: string | undefined) {
+  edit("anchor", (w) => { for (const id of ids) { const t = w.things.find((x) => x.id === id); if (!t || id === to) continue
+    if (!to) delete t.parent; else if (!wouldLoop(w, id, to)) t.parent = to } })
+}
 export function addThing(t: Thing) {
   if (state.world.things.length >= MAX_THINGS) { notify(`A world holds up to ${MAX_THINGS} things. Remove one to make room.`); return false }
   edit("add" + t.id, (w) => { w.things.push(t) }); patch({ sel: { type: "thing", id: t.id } }); return true
 }
-export function removeThing(id: string) { edit("remove" + id, (w) => { w.things = w.things.filter((t) => t.id !== id) }); patch({ sel: { type: "sky" } }) }
+export function removeThing(id: string) { removeThings([id]) }
+export function removeThings(ids: string[]) { edit("remove" + ids.join(), (w) => { w.things = w.things.filter((t) => !ids.includes(t.id)); for (const t of w.things) if (t.parent && ids.includes(t.parent)) delete t.parent }); patch({ sel: { type: "sky" }, picks: [] }) }
 export function duplicateThing(id: string) {
   const src = state.world.things.find((t) => t.id === id); if (!src) return
   const copy = { ...clone(src), id: newId(), name: src.name.replace(/( copy)?$/, " copy"), pos: [src.pos[0] + src.size[0] * 1.4, src.pos[1], src.pos[2] + src.size[2] * 0.6] as Thing["pos"] }
