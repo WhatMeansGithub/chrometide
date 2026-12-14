@@ -9,7 +9,7 @@ import { Switch } from "@/components/ui/switch"
 import { QUALITY } from "@/engine/engine"
 import { SHAPE_BY_ID } from "@/engine/shapes"
 import {
-  type Camera, type Kind, type LockKey, type Material, type Thing, type Vec3, type World, FRAMES, KINDS, KIND_LABEL, LANDS, MATERIALS, SEAS, SEA_KINDS, SKIES, TEXTURES,
+  type Camera, type Kind, type LockKey, type Material, type Thing, type Vec3, type World, FRAMES, KINDS, MAX_THINGS, KIND_LABEL, LANDS, MATERIAL_GROUPS, MATERIALS, SEAS, SEA_KINDS, SKIES, TEXTURES,
   applySky, camFrom, clone, mat, newId, seaFrom, skyFrom, thing, FALLOFFS, LIGHT_TYPES, type Light, type LightType, lightSpec,
 } from "@/engine/scene"
 import { rollTerrain, addTerrain, editTerrain, removeTerrain, selectedTerrainId, terrainById, edit, editThing, engine, get, patch, previewMoves, removeThing, rollDice, selectedThing, useApp, alignThings, anchorThings, distributeThings, removeThings, selectedIds, wouldLoop } from "@/store"
@@ -34,7 +34,7 @@ function arrangeAll(how: "row" | "ring" | "level") {
 function scatter(t: Thing) {
   const spots = Array.from({ length: 6 }, () => { const a = Math.random() * 6.283, d = t.size[0] * (2 + Math.random() * 5), x = t.pos[0] + Math.cos(a) * d, z = t.pos[2] + Math.sin(a) * d, k = 0.45 + Math.random() * 0.8
     return { x, z, k, g: engine?.groundAt(x, z) ?? 0, turn: Math.random() * 360 } })
-  edit("scatter" + t.id, (w) => { spots.forEach((s, i) => { if (w.things.length >= 20) return; const c = clone(t); c.id = newId(); c.name = `${t.name} ${i + 2}`; c.size = t.size.map((v) => v * s.k) as Vec3; c.pos = [s.x, s.g + c.size[1], s.z]; c.rot = [s.turn, t.rot[1], t.rot[2]]; w.things.push(c) }) })
+  edit("scatter" + t.id, (w) => { spots.forEach((s, i) => { if (w.things.length >= MAX_THINGS) return; const c = clone(t); c.id = newId(); c.name = `${t.name} ${i + 2}`; c.size = t.size.map((v) => v * s.k) as Vec3; c.pos = [s.x, s.g + c.size[1], s.z]; c.rot = [s.turn, t.rot[1], t.rot[2]]; w.things.push(c) }) })
 }
 
 const grad = (a: string, b: string) => `linear-gradient(${a}, ${b})`
@@ -201,20 +201,28 @@ function Ball({ m, active, onPick }: { m: Material; active: boolean; onPick: () 
   React.useEffect(() => {
     if (src) return; let live = true
     const make = () => { if (!live) return; if (!engine) { setTimeout(make, 200); return } const url = engine.frame(ballWorld(m), 72, 72, 3).toDataURL("image/jpeg", 0.85); balls.set(m.name, url); setSrc(url) }
-    const id = setTimeout(make, 30 + MATERIALS.indexOf(m) * 25); return () => { live = false; clearTimeout(id) }
+    const id = setTimeout(make, 30 + (MATERIALS.indexOf(m) % 24) * 25); return () => { live = false; clearTimeout(id) }
   }, [m, src])
   return (
-    <button title={m.name} aria-label={m.name} aria-pressed={active} onClick={onPick}
+    <button title={m.name} aria-label={m.name} aria-pressed={active} onClick={onPick} draggable onDragStart={(e) => { e.dataTransfer.setData("application/x-chrometide-material", m.name); e.dataTransfer.setData("text/plain", m.name); e.dataTransfer.effectAllowed = "copy" }}
       className={cn("aspect-square overflow-hidden rounded-md bg-muted ring-1 ring-border transition-transform hover:scale-[1.07] active:scale-95", active && "ring-2 ring-foreground")}>
       {src && <img src={src} alt="" className="size-full object-cover" draggable={false} />}
     </button>
   )
 }
+/** A family's swatches, drawn only once its section has been opened. */
+function MatGroup({ items, active, onPick }: { items: Material[]; active: string; onPick: (m: Material) => void }) {
+  return <div className="grid grid-cols-6 gap-1.5 pb-1.5">{items.map((x) => <Ball key={x.name} m={x} active={x.name === active} onPick={() => onPick(x)} />)}</div>
+}
 function MaterialLab({ m, set }: { m: Material; set: (label: string, fn: (k: Material) => void) => void }) {
   const d = (label: string, key: keyof Material, o: { min?: number; max?: number; step?: number } = {}) => <Dial label={label} value={m[key] as number} {...o} onChange={(v) => set(key, (k) => { (k as any)[key] = v; k.name = "Custom" })} />
   return (<>
-    <Section title="Material"><div className="grid grid-cols-6 gap-1.5">{MATERIALS.map((x) => <Ball key={x.name} m={x} active={x.name === m.name} onPick={() => set("pick", (k) => Object.assign(k, clone(x)))} />)}</div>
-      <p className="text-[11.5px] text-muted-foreground">{m.name}</p></Section>
+    <Section title="Material">
+      <p className="text-[11.5px] text-muted-foreground">{m.name}</p>
+      {MATERIAL_GROUPS.map((g, i) => <details key={g.title} open={i === 0 || g.items.some((x) => x.name === m.name)} data-testid={`mat-group-${g.title}`}>
+        <summary className="cursor-pointer select-none py-1 text-[12px] font-medium">{g.title} <span className="text-muted-foreground">({g.items.length})</span></summary>
+        <MatGroup items={g.items} active={m.name} onPick={(x) => set("pick", (k) => Object.assign(k, clone(x)))} />
+      </details>)}</Section>
     <Section title="Material lab">
       <Colors items={[{ label: "Colour", value: m.color, onChange: (v) => set("col", (k) => { k.color = v; k.name = "Custom" }) }, { label: "Second", value: m.color2, onChange: (v) => set("col2", (k) => { k.color2 = v; k.name = "Custom" }) }]} />
       <Row label="Pattern"><select value={m.texture} onChange={(e) => set("tex", (k) => { k.texture = e.target.value as Material["texture"]; k.name = "Custom" })} className="h-6 rounded-sm bg-muted/60 px-1.5 text-[12px] capitalize outline-none">{TEXTURES.map((t) => <option key={t} value={t}>{t}</option>)}</select></Row>
@@ -249,13 +257,13 @@ function ThingPanel() {
   const repeat = (ring: boolean) => edit("repeat" + t.id, (w) => { const n = 5; for (let i = 1; i <= n; i++) { const c = clone(t); c.id = newId(); c.name = `${t.name} ${i + 1}`
     if (ring) { const a = (i / (n + 1)) * Math.PI * 2, r = Math.hypot(t.pos[0], t.pos[2]) || 4, a0 = Math.atan2(t.pos[2], t.pos[0]); c.pos = [Math.cos(a0 + a) * r, t.pos[1], Math.sin(a0 + a) * r]; c.rot = [t.rot[0] - (a * 180) / Math.PI, t.rot[1], t.rot[2]] }
     else { c.pos = [t.pos[0] + i * t.size[0] * 2.4, t.pos[1], t.pos[2]]; c.size = t.size.map((s) => s * Math.pow(0.86, i)) as Vec3 }
-    if (w.things.length < 20) w.things.push(c) } })
+    if (w.things.length < MAX_THINGS) w.things.push(c) } })
   return (<>
     {t.kind === "text" && t.text && <TextSection t={t} />}
     <Section title="Shape" action={<Button variant="ghost" size="xs" onClick={() => removeThing(t.id)}><Trash2 /> Remove</Button>}>
       <Input value={t.name} onChange={(e) => set("name", (k) => { k.name = e.target.value.slice(0, 40) })} className="h-7 text-[12.5px]" aria-label="Name" />
       {t.kind === "cutout" && <p className="text-[11.5px] text-muted-foreground">One PNG per world. Its copies share the image. Share links include the PNG.</p>}
-      {t.kind !== "cutout" && t.kind !== "text" && t.kind !== "model" && <Row label="Kind"><select value={t.kind} onChange={(e) => set("kind", (k) => { k.kind = e.target.value as Kind })} className="h-6 rounded-sm bg-muted/60 px-1.5 text-[12px] outline-none">{KINDS.filter((k) => k !== "cutout" && k !== "text" && k !== "model" && k !== "light").map((k) => <option key={k} value={k}>{KIND_LABEL[k]}</option>)}</select></Row>}
+      {t.kind !== "cutout" && t.kind !== "text" && t.kind !== "model" && t.kind !== "plane" && <Row label="Kind"><select value={t.kind} onChange={(e) => set("kind", (k) => { k.kind = e.target.value as Kind })} className="h-6 rounded-sm bg-muted/60 px-1.5 text-[12px] outline-none">{KINDS.filter((k) => k !== "plane" && k !== "cutout" && k !== "text" && k !== "model" && k !== "light").map((k) => <option key={k} value={k}>{KIND_LABEL[k]}</option>)}</select></Row>}
       {(t.kind === "box" || t.kind === "torus" || t.kind === "stone") && <Dial label={t.kind === "box" ? "Round edges" : t.kind === "torus" ? "Thickness" : "Shape"} value={t.round} min={t.kind === "box" ? 0 : 0.05} max={t.kind === "box" ? 0.5 : 1} onChange={(v) => set("round", (k) => { k.round = v })} />}
       {SHAPE_BY_ID[t.kind]?.dial && <Dial label={SHAPE_BY_ID[t.kind]!.dial!.label} value={t.round} onChange={(v) => set("round", (k) => { k.round = v })} />}
     </Section>

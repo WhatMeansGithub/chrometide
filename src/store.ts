@@ -23,7 +23,7 @@ export interface State {
   /** how dragging the picture moves the camera */
   camMode: CamMode
   quality: number; status: Status; saved: Saved[]; sculpt: { tool: "off" | "raise" | "lower" | "smooth" | "erode"; size: number }
-  wires: boolean; mask: number; dialog: null | "cover" | "loop" | "find" | "gallery"; rolls: number
+  wires: boolean; draft: boolean; grid: { show: boolean; snap: boolean; size: number; turn: number }; mask: number; dialog: null | "cover" | "loop" | "find" | "gallery"; rolls: number
   playhead: number; playing: boolean; timeline: boolean; phase: number | null
   /** the music: what is loaded, whether it is sounding, and whether the picture is following it */
   /** the words and layout of the design being made (cover, flyer, …) */
@@ -40,7 +40,7 @@ const loadSaved = (): Saved[] => {
 let state: State = {
   world: STARTERS[0](), sel: { type: "sky" }, picks: [], gizmo: "move", locks: [], past: [], future: [], pastNames: [], nowName: "Start", futureNames: [], camMode: "orbit", quality: 1,
   status: { phase: "blocks", samples: 0, target: 16 }, saved: loadSaved(), sculpt: { tool: "off", size: 0.12 },
-  wires: true, mask: 0, dialog: null, rolls: 0, playhead: 0, playing: false, timeline: false, phase: null, song: null, sounding: false, mic: false, design: designOpts({ format: "cd" }),
+  wires: true, draft: false, grid: { show: false, snap: false, size: 1, turn: 15 }, mask: 0, dialog: null, rolls: 0, playhead: 0, playing: false, timeline: false, phase: null, song: null, sounding: false, mic: false, design: designOpts({ format: "cd" }),
 }
 const subs = new Set<() => void>()
 const emit = () => subs.forEach((f) => f())
