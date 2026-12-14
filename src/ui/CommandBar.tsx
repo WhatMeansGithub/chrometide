@@ -2,7 +2,7 @@
 import { Command, CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command"
 import { PLANE_KINDS, KIND_LABEL, LANDS, MATERIALS, SEAS, SKIES, applySky, clone, seaFrom } from "@/engine/scene"
 import { WORLDS } from "@/engine/worlds"
-import { addTerrain, editTerrain, selectedTerrainId, edit, editThing, get, patch, redo, replaceWorld, rollDice, saveToShelf, shareLink, undo, useApp } from "@/store"
+import { addTerrain, editTerrain, selectedTerrainId, edit, editThing, get, patch, redo, replaceWorld, rollDice, rollLandscape, saveToShelf, shareLink, undo, useApp } from "@/store"
 import { openEmbed } from "@/features/share"
 
 import { pickCutout } from "@/io"
@@ -24,12 +24,14 @@ export function CommandBar() {
           <CommandItem onSelect={run(pickCutout)}>Add cutout from a transparent PNG</CommandItem>
           <CommandItem onSelect={run(addTerrain)}>Add terrain</CommandItem>
           <CommandItem onSelect={run(() => rollDice())}>Roll a new world</CommandItem>
+          <CommandItem onSelect={run(() => rollLandscape())}>Random landscape</CommandItem>
           <CommandItem onSelect={run(() => rollDice("sky"))}>Roll only the sky</CommandItem>
           <CommandItem onSelect={run(() => rollDice("things"))}>Roll only the things</CommandItem>
           <CommandItem onSelect={run(() => edit("dusk", (w) => { const l = SKIES[2]; Object.assign(w.sky, { zenith: l.zenith, horizon: l.horizon, haze: l.haze, sunColor: l.sunColor, cloudColor: l.cloudColor, stars: 0 }); w.sky.sun.el = 0.13 }))}>Make it dusk</CommandItem>
           <CommandItem onSelect={run(() => edit("noon", (w) => { w.sky.sun.el = 1.1 }))}>Make it noon</CommandItem>
           <CommandItem onSelect={run(() => patch({ dialog: "cover" }))}>Make a cover, flyer, poster or postcard</CommandItem>
           <CommandItem onSelect={run(() => patch({ dialog: "loop" }))}>Make a loop video</CommandItem>
+          <CommandItem onSelect={run(() => patch({ dialog: "render" }))}>Final render: any size, with a time estimate</CommandItem>
           <CommandItem onSelect={run(() => patch({ timeline: true }))}>Animate on a timeline</CommandItem>
           <CommandItem onSelect={run(() => void saveToShelf())}>Add this world to My worlds</CommandItem>
           <CommandItem onSelect={run(() => void shareLink().then((u) => { history.replaceState(null, "", u); return navigator.clipboard.writeText(u) }).catch(() => {}))}>Copy a link to this world</CommandItem>

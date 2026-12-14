@@ -1,4 +1,5 @@
 // Run after building when a starter changes. Bake its sidebar preview once.
+import { existsSync } from "node:fs"
 import { mkdir, writeFile } from "node:fs/promises"
 import path from "node:path"
 import { browser, root, serve } from "./serve.mjs"
@@ -12,7 +13,9 @@ try {
   await page.goto(server.url + "?api=1")
   await page.waitForFunction(() => window.__api?.ok)
   const names = await page.evaluate(() => window.__api.presets().worlds.map(world => world.name))
+  const all = process.argv.includes("--all") // by default only starters that have no preview yet are baked
   for (const name of names) {
+    if (!all && existsSync(path.join(directory, name + ".jpg"))) continue
     const jpeg = await page.evaluate(async name => {
       const api = window.__api
       const image = new Image()
