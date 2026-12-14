@@ -20,6 +20,7 @@ import { selectedTerrainId, edit, engine, get, patch, redo, shareLink, undo, use
 
 import { HistoryButton } from "./History"
 import { Tip } from "./Viewport"
+import { openProject, saveProject } from "@/project"
 
 export function download(canvas: HTMLCanvasElement, name: string) {
   canvas.toBlob((b) => { if (!b || !b.size) { notify("The browser could not create the PNG. Try a smaller frame and save again."); return } const a = document.createElement("a"); a.href = URL.createObjectURL(b); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000) }, "image/png")
@@ -29,6 +30,11 @@ export const fileName = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-
 /** Bring things in, take things out: the File menu's items, also folded into "More" on a phone. */
 function FileItems({ say }: { say: (s: string) => void }) {
   return <>
+    <DropdownMenuGroup><DropdownMenuLabel>Project</DropdownMenuLabel>
+      <DropdownMenuItem data-testid="project-open" onClick={() => void openProject()}>Open project…</DropdownMenuItem>
+      <DropdownMenuItem data-testid="project-save" onClick={() => void saveProject()}>Save project</DropdownMenuItem>
+      <DropdownMenuItem data-testid="project-save-as" onClick={() => void saveProject(true)}>Save project as…</DropdownMenuItem>
+    </DropdownMenuGroup><DropdownMenuSeparator />
     <DropdownMenuGroup><DropdownMenuLabel>Bring in</DropdownMenuLabel>
       <DropdownMenuItem onClick={() => void pickCutout()}>Add cutout (transparent PNG)…</DropdownMenuItem>
       <DropdownMenuItem data-testid="import-model" onClick={async () => { const f = await pickFile(".glb,.gltf,.obj"); if (f) { say("Reading the model…"); const ok = await importModel(f).catch(() => false); say(ok ? "" : "That file had no shape I could read."); if (!ok) setTimeout(() => say(""), 4000) } }}>A 3D model (.glb, .obj)…</DropdownMenuItem>
