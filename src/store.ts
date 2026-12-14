@@ -89,12 +89,24 @@ export function removeTerrain(id: string) {
 }
 
 export const selectedThing = (s: State): Thing | undefined => (s.sel.type === "thing" ? s.world.things.find((t) => t.id === (s.sel as { id: string }).id) : undefined)
-export function editThing(id: string, label: string, fn: (t: Thing) => void) { edit(`${label}:${id}`, (w) => { const t = w.things.find((x) => x.id === id); if (t) fn(t) }) }
+/** Everything attached to a thing, and to those, and so on. */
+export const descendants = (w: World, id: string): Thing[] => { const out: Thing[] = []; for (let i = -1; i < out.length; i++) { const at = i < 0 ? id : out[i].id; for (const t of w.things) if (t.parent === at && !out.includes(t)) out.push(t) } return out }
+/** Change a thing. Whatever is attached to it moves by as much as it did. */
+export function editThing(id: string, label: string, fn: (t: Thing) => void) {
+  edit(`${label}:${id}`, (w) => { const t = w.things.find((x) => x.id === id); if (!t) return
+    const was = [...t.pos]; fn(t); const d = t.pos.map((v, i) => v - was[i])
+    if (d.some((v) => v !== 0)) for (const c of descendants(w, id)) c.pos = c.pos.map((v, i) => v + d[i]) as Thing["pos"] }) }
+/** Attach a thing to another (or to nothing). Not to itself, nor to something that hangs from it. */
+export function setParent(id: string, parent: string | null) {
+  edit("parent:" + id, (w) => { const t = w.things.find((x) => x.id === id); if (!t) return
+    if (!parent) { delete t.parent; return }
+    if (parent === id || descendants(w, id).some((c) => c.id === parent) || !w.things.some((x) => x.id === parent)) return
+    t.parent = parent }) }
 export function addThing(t: Thing) {
   if (state.world.things.length >= MAX_THINGS) { notify(`A world holds up to ${MAX_THINGS} things. Remove one to make room.`); return false }
   edit("add" + t.id, (w) => { w.things.push(t) }); patch({ sel: { type: "thing", id: t.id } }); return true
 }
-export function removeThing(id: string) { edit("remove" + id, (w) => { w.things = w.things.filter((t) => t.id !== id) }); patch({ sel: { type: "sky" } }) }
+export function removeThing(id: string) { edit("remove" + id, (w) => { const up = w.things.find((t) => t.id === id)?.parent; w.things = w.things.filter((t) => t.id !== id); for (const t of w.things) if (t.parent === id) { if (up) t.parent = up; else delete t.parent } }); patch({ sel: { type: "sky" } }) }
 export function duplicateThing(id: string) {
   const src = state.world.things.find((t) => t.id === id); if (!src) return
   const copy = { ...clone(src), id: newId(), name: src.name.replace(/( copy)?$/, " copy"), pos: [src.pos[0] + src.size[0] * 1.4, src.pos[1], src.pos[2] + src.size[2] * 0.6] as Thing["pos"] }

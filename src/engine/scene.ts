@@ -41,6 +41,7 @@ export interface Thing {
   text?: TextSpec
   eq?: number // a meter bar: its height follows this band of the music, 0 (lowest) to 15
   light?: Light // only for kind "light"
+  parent?: string // the id of the thing this one is attached to: when that one moves, this one moves with it
   beam?: number // for glowing things: 0 lights all around, above 0 is a spotlight this many degrees wide, pointing down its own axis
 }
 /** A light, after the four kinds Bryce had. It shines down its own axis (the thing's -Y), like a spotlight beam. */
@@ -514,11 +515,12 @@ function tidyMat(x: unknown): Material {
 }
 function tidyThing(x: unknown, ids: Set<string>): Thing | null {
   const src = obj(x); if (!KINDS.includes(src.kind)) return null
-  const base = thing(src.kind, [0, 2, 0], 1, MATERIALS[0]), t = fit(base, src, true, ["text", "light", "hidden", "bob", "spin", "beam", "eq"])
+  const base = thing(src.kind, [0, 2, 0], 1, MATERIALS[0]), t = fit(base, src, true, ["text", "light", "hidden", "bob", "spin", "beam", "eq", "parent"])
   t.kind = src.kind; t.role = oneOf(t.role, ROLES, "solid"); t.group = Math.round(numIn(t.group, 0, 0, 3)); t.name = t.name.slice(0, 60); t.mat = tidyMat(src.mat)
   t.size = t.size.map((n) => numIn(n, 1, 0.01, 500)) as Vec3; t.round = numIn(t.round, base.round, 0, 1)
   t.id = t.id.slice(0, 40); if (!t.id || ids.has(t.id)) t.id = newId(); ids.add(t.id)
   if (typeof src.hidden === "boolean") t.hidden = src.hidden
+  if (typeof src.parent === "string" && src.parent) t.parent = src.parent.slice(0, 40); else delete t.parent
   sometimes(t as any, src, ["bob", "spin", "beam", "eq"], -1000, 1000)
   if (src.text !== undefined) { const ts = fit(textSpec(""), src.text), st = obj(src.text)
     ts.str = ts.str.slice(0, 120); ts.font = ts.font.slice(0, 24); ts.style = oneOf(ts.style, ["solid", "outline", "tube"] as const, "solid"); ts.edge = oneOf(ts.edge, ["round", "chisel", "sharp"] as const, "round")
@@ -541,7 +543,14 @@ function tidyLand(x: unknown, keepSculpt = true): Land {
 }
 const tidyCam = (x: unknown): Camera => { const c = fit(camFrom(), x, true, ["pano"]); c.dist = numIn(c.dist, 16, 0.5, 2000); c.fov = numIn(c.fov, 55.5, 5, 170); if (obj(x).pano === true) c.pano = true; return c }
 const tidyTitle = (x: unknown): Title | undefined => { if (!x || typeof x !== "object") return undefined; const t = fit(titleFrom(""), x); t.text = t.text.slice(0, 60); t.mat = tidyMat(obj(x).mat); return t }
-const tidyThings = (x: unknown) => { const ids = new Set<string>(); return (Array.isArray(x) ? x.slice(0, MAX_THINGS * 4) : []).map((t) => tidyThing(t, ids)).filter((t): t is Thing => !!t).slice(0, MAX_THINGS) }
+const tidyThings = (x: unknown) => {
+  const ids = new Set<string>(), all = (Array.isArray(x) ? x.slice(0, MAX_THINGS * 4) : []).map((t) => tidyThing(t, ids)).filter((t): t is Thing => !!t).slice(0, MAX_THINGS)
+  const byId = new Map(all.map((t) => [t.id, t])) // an attachment to something that is gone, or one that loops back round, is dropped
+  for (const t of all) { if (!t.parent) continue
+    let p = byId.get(t.parent), hops = 0; while (p && p !== t && hops++ < MAX_THINGS) p = p.parent ? byId.get(p.parent) : undefined
+    if (!byId.has(t.parent) || p === t) delete t.parent }
+  return all
+}
 
 /** Any value at all in, a world the app can safely show out. */
 export function tidyWorld(x: unknown): World {

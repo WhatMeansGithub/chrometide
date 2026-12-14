@@ -8,11 +8,12 @@ import { Input } from "@/components/ui/input"
 import { Switch } from "@/components/ui/switch"
 import { QUALITY } from "@/engine/engine"
 import { SHAPE_BY_ID } from "@/engine/shapes"
+import { ALIGN_WORDS, alignThing, type AlignMode } from "@/align"
 import {
   type Camera, type Kind, type LockKey, type Material, type Thing, type Vec3, type World, FRAMES, KINDS, MAX_THINGS, KIND_LABEL, LANDS, MATERIALS, SEAS, SEA_KINDS, SKIES, TEXTURES,
   applySky, camFrom, clone, mat, newId, seaFrom, skyFrom, thing, FALLOFFS, LIGHT_TYPES, type Light, type LightType, lightSpec,
 } from "@/engine/scene"
-import { rollTerrain, addTerrain, editTerrain, removeTerrain, selectedTerrainId, terrainById, edit, editThing, engine, get, patch, previewMoves, removeThing, rollDice, selectedThing, useApp } from "@/store"
+import { rollTerrain, addTerrain, editTerrain, removeTerrain, selectedTerrainId, terrainById, edit, editThing, engine, get, patch, previewMoves, removeThing, rollDice, setParent, selectedThing, useApp } from "@/store"
 
 import { exportHeightmap, photoToLand, pickFile, setPicture } from "@/io"
 import { FONTS, addCarved, addNeon, addRing, addWord, floatApart, loadCustomFont, refit, setMotion, splitLetters, writeOnLand } from "@/text"
@@ -33,7 +34,7 @@ function arrangeAll(how: "row" | "ring" | "level") {
 function scatter(t: Thing) {
   const spots = Array.from({ length: 6 }, () => { const a = Math.random() * 6.283, d = t.size[0] * (2 + Math.random() * 5), x = t.pos[0] + Math.cos(a) * d, z = t.pos[2] + Math.sin(a) * d, k = 0.45 + Math.random() * 0.8
     return { x, z, k, g: engine?.groundAt(x, z) ?? 0, turn: Math.random() * 360 } })
-  edit("scatter" + t.id, (w) => { spots.forEach((s, i) => { if (w.things.length >= 20) return; const c = clone(t); c.id = newId(); c.name = `${t.name} ${i + 2}`; c.size = t.size.map((v) => v * s.k) as Vec3; c.pos = [s.x, s.g + c.size[1], s.z]; c.rot = [s.turn, t.rot[1], t.rot[2]]; w.things.push(c) }) })
+  edit("scatter" + t.id, (w) => { spots.forEach((s, i) => { if (w.things.length >= MAX_THINGS) return; const c = clone(t); c.id = newId(); c.name = `${t.name} ${i + 2}`; c.size = t.size.map((v) => v * s.k) as Vec3; c.pos = [s.x, s.g + c.size[1], s.z]; c.rot = [s.turn, t.rot[1], t.rot[2]]; w.things.push(c) }) })
 }
 
 const grad = (a: string, b: string) => `linear-gradient(${a}, ${b})`
@@ -240,6 +241,24 @@ function Vec({ label, value, onChange, step = 0.1, min = -200, max = 200 }: { la
     </div>
   )
 }
+/** Align (like Bryce's): line this thing up with another thing, or with all the others, along an axis. And attach it to another thing so that they move together. */
+function AlignSection({ t }: { t: Thing }) {
+  const things = useApp((x) => x.world.things), [ref, setRef] = React.useState("*")
+  const others = things.filter((o) => o.id !== t.id && o.kind !== "light"), target = others.some((o) => o.id === ref) ? ref : "*"
+  const kids = new Set<string>(); for (let grow = true; grow;) { grow = false; for (const o of things) if (o.parent && (o.parent === t.id || kids.has(o.parent)) && !kids.has(o.id)) { kids.add(o.id); grow = true } }
+  const pick = "h-6 min-w-0 flex-1 rounded-sm bg-muted/60 px-1.5 text-[12px] outline-none"
+  return (
+    <Section title="Align">
+      <Row label="To"><select aria-label="Align to" value={target} onChange={(e) => setRef(e.target.value)} className={pick}>
+        <option value="*">All the others</option>{others.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}</select></Row>
+      {[0, 1, 2].map((axis) => <Row key={axis} label={["Across", "Height", "Depth"][axis]}><div className="flex flex-1 gap-1">
+        {(["low", "centre", "high"] as AlignMode[]).map((mode, k) => <Button key={mode} variant="glass" size="xs" className="flex-1" disabled={!others.length}
+          onClick={() => alignThing(t.id, target, axis as 0 | 1 | 2, mode)}>{ALIGN_WORDS[axis][k]}</Button>)}</div></Row>)}
+      <Row label="Attach to"><select aria-label="Attach to" value={t.parent ?? ""} onChange={(e) => setParent(t.id, e.target.value || null)} className={pick}>
+        <option value="">Nothing</option>{others.filter((o) => !kids.has(o.id)).map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}</select></Row>
+      <p className="text-[11.5px] text-muted-foreground">Attached things move along with what they are attached to.</p>
+    </Section>)
+}
 function ThingPanel() {
   const t = useApp(selectedThing); const [linked, setLinked] = React.useState(true)
   if (!t) return <p className="p-4 text-[12.5px] text-muted-foreground">Tap a thing in the picture or in the list.</p>
@@ -277,6 +296,7 @@ function ThingPanel() {
     </>}
     {t.mat.glow > 0 && <Section title="Light"><Dial label="Spotlight" value={t.beam ?? 0} max={140} step={1} unit="°" onChange={(v) => set("beam", (k) => { k.beam = v })} />
       <p className="text-[11.5px] text-muted-foreground">At 0 it shines all around. Above 0 it is a beam pointing down the shape's own axis; use Tilt and Roll to aim it.</p></Section>}
+    <AlignSection t={t} />
     <Section title="Arrange">
       <div className="flex flex-wrap gap-1.5">
         <Button variant="glass" size="xs" onClick={() => set("cx", (k) => { k.pos[0] = 0 })}>Centre across</Button><Button variant="glass" size="xs" onClick={() => set("cz", (k) => { k.pos[2] = 0 })}>Centre in depth</Button>

@@ -8,6 +8,7 @@ The first version.
 - 46 ready-made worlds, 45 sky looks, 22 materials, 12 shapes with cutting and melting.
 - Land: grown islands and ranges, hand sculpting, erosion, picture to land.
 - 3D lettering: 7 typefaces, custom fonts, solid / outline / neon, rings and arches, words in the land.
+- Up to 64 things per world (was 20). Ground, water and cloud planes at any height. Align a thing to another thing or to all the others, and attach things so they move together.
 - Dice with locks, share links, undo, saved views, timeline with keys.
 - Design maker: covers, flyers, posters, postcards, wallpapers, banners, tickets, trading cards; 20
   layouts, 70 ready-made designs, CD / cassette / vinyl mock-ups.
