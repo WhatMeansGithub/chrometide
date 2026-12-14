@@ -7,13 +7,13 @@ import {
   Sidebar, SidebarContent, SidebarFooter, SidebarGroup, SidebarGroupAction, SidebarGroupContent, SidebarGroupLabel, SidebarHeader, SidebarMenu, SidebarMenuAction,
   SidebarMenuButton, SidebarMenuItem, SidebarRail, useSidebar,
 } from "@/components/ui/sidebar"
-import { type LockKey, KIND_LABEL } from "@/engine/scene"
+import { type LockKey, KIND_LABEL, MAX_THINGS, PLANE_KINDS } from "@/engine/scene"
 import { WORLDS, WORLD_GROUPS } from "@/engine/worlds"
 import { type Sel, dropFromShelf, editThing, openSaved, patch, replaceWorld, saveToShelf, toggleLock, useApp } from "@/store"
 
 import { pickCutout } from "@/io"
 import { setSheet } from "./sheet"
-import { ADDABLE, KIND_ICON, LIGHT_ICON, LIGHT_LABEL, LIGHT_TYPES, newLight, newThing } from "./Viewport"
+import { ADDABLE, KIND_ICON, LIGHT_ICON, LIGHT_LABEL, LIGHT_TYPES, newLight, newPlane, newThing } from "./Viewport"
 
 const PARTS: { type: Exclude<Sel["type"], "thing">; label: string; icon: React.ComponentType<{ className?: string }>; lock?: LockKey }[] = [
   { type: "sky", label: "Sky", icon: Sun, lock: "sky" }, { type: "sea", label: "Sea & floor", icon: Waves, lock: "sea" }, { type: "land", label: "Land", icon: Mountain, lock: "land" },
@@ -49,10 +49,11 @@ export function AppSidebar() {
           </SidebarMenu></SidebarGroupContent>
         </SidebarGroup>
         <SidebarGroup>
-          <SidebarGroupLabel>Things <span className="ml-1.5 font-mono text-[10px] text-muted-foreground">{things.length}/20</span></SidebarGroupLabel>
+          <SidebarGroupLabel>Things <span className="ml-1.5 font-mono text-[10px] text-muted-foreground">{things.length}/{MAX_THINGS}</span></SidebarGroupLabel>
           <DropdownMenu>
             <DropdownMenuTrigger render={<SidebarGroupAction aria-label="Add a thing" />}><Plus /></DropdownMenuTrigger>
             <DropdownMenuContent side="right" align="start" className="w-44"><DropdownMenuItem onClick={() => void pickCutout()}><Image className="size-4" /> Add cutout…</DropdownMenuItem>{ADDABLE.map((k) => { const I = KIND_ICON[k]; return <DropdownMenuItem key={k} onClick={() => newThing(k)}><I className="size-4" /> {KIND_LABEL[k]}</DropdownMenuItem> })}
+              {PLANE_KINDS.map((p) => <DropdownMenuItem key={p.id} onClick={() => newPlane(p.id)}><KIND_ICON.plane className="size-4" /> {p.label}</DropdownMenuItem>)}
               {LIGHT_TYPES.map((k) => { const I = LIGHT_ICON[k]; return <DropdownMenuItem key={k} onClick={() => newLight(k)}><I className="size-4" /> {LIGHT_LABEL[k]}</DropdownMenuItem> })}</DropdownMenuContent>
           </DropdownMenu>
           <SidebarGroupContent><SidebarMenu>

@@ -165,6 +165,7 @@ ${shapeFunctions()}
 float sdThing(int i, vec3 p){
   vec3 q = toLocal(i, p); vec3 s = OS(i).xyz; int k = int(OP(i).w + .5); float r = OS(i).w;
   float m = min(s.x, min(s.y, s.z));
+  if (k == ${KINDS.indexOf("plane")}) return abs(q.y) - s.y; // a plane: a layer with no edge, s.y thick either side
   if (k == 0 || k == 8) {
     if (s.x == s.y && s.y == s.z) return length(q) - s.x;
     float k0 = length(q / s), k1 = length(q / (s * s)); return k0 < 1e-4 ? -m : k0 * (k0 - 1.) / k1; }
@@ -653,7 +654,7 @@ vec3 trace(vec3 ro, vec3 rd){
     } else {
       gloss = m3.x; float clear = kind == 3 ? m3.y : 0.;
       if (cloud) { // a thing made of cloud: walk through it, gathering light (the next step's march)
-        vec3 sz = OS(id).xyz; float span = max(sz.x, max(sz.y, sz.z));
+        vec3 sz = OS(id).xyz; if (int(OP(id).w + .5) == ${KINDS.indexOf("plane")}) sz = vec3(sz.y); float span = max(sz.x, max(sz.y, sz.z));
         gCloudStep = span * 2.2 / 22.; gCloudSoft = min(sz.x, min(sz.y, sz.z)) * .45; gCloudDen = m4.y; gCloudAlb = alb; gCloudAmb = amb; gCloudSun = sh; gCloudAt = OP(id).xyz;
         gCloudAcc = vec3(0.); gCloudTr = 1.;
         cloudPin = p + rd * .01; cloudT0 = gCloudStep * (uPreview == 1 ? .5 : rnd());
