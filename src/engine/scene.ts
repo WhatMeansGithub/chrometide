@@ -470,7 +470,7 @@ export async function decodeWorld(code: string): Promise<World | null> { return 
 // ---------- keeping a world inside what the app can draw ----------
 // Links and files come from anywhere: only known fields of known types are kept, numbers are
 // finite and in range, text is short, and pictures and fonts must be data held in the world itself.
-export const MAX_THINGS = 20 // as many as the ray tracer draws (MAXO in shader.ts)
+export const MAX_THINGS = 64 // as many as the ray tracer draws (MAXO in shader.ts)
 const MAX_CODE = 4_000_000, MAX_JSON = 12_000_000
 const HEX = /^#[0-9a-f]{6}$/i
 const obj = (x: unknown): Record<string, any> => (x && typeof x === "object" && !Array.isArray(x) ? (x as Record<string, any>) : {})
