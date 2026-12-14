@@ -2,7 +2,7 @@
 // push the land up and down.
 import * as React from "react"
 import * as THREE from "three"
-import { Paintbrush, ImagePlus, Box, Boxes, Type, Circle, Cone, Copy, Cylinder, Dices, Diamond, Donut, Droplet, Hand, Lock, LockOpen, Mountain, Plus, Scissors, SlidersHorizontal, Sparkles, Trash2, TreeDeciduous, TreePine, Triangle, ArrowDownToLine, Disc, X, Lightbulb, Flashlight, SunDim, RectangleHorizontal, Grid3x3, Move3d, Rotate3d, Scale3d, MousePointer2 } from "lucide-react"
+import { Paintbrush, ImagePlus, Box, Boxes, Type, Circle, Cone, Copy, Cylinder, Dices, Diamond, Donut, Droplet, Hand, Lock, LockOpen, Mountain, Plus, Scissors, SlidersHorizontal, Sparkles, Trash2, TreeDeciduous, TreePine, Triangle, ArrowDownToLine, Disc, X, Lightbulb, Flashlight, SunDim, RectangleHorizontal, Grid3x3, Move3d, Rotate3d, Scale3d, MousePointer2, PencilRuler, Layers } from "lucide-react"
 
 import { cn } from "@/lib/utils"
 import { Switch } from "@/components/ui/switch"
@@ -13,7 +13,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { nowLevels } from "@/audio"
 import { Engine, GRID, QUALITY } from "@/engine/engine"
 import { react } from "@/sound"
-import { clone, MAX_THINGS, MAX_LIGHTS, newId, type Kind, type LightType, type LockKey, type Vec3, KINDS, KIND_LABEL, LIGHT_LABEL, LIGHT_TYPES, lightThing, mat, thing } from "@/engine/scene"
+import { PLANE_KINDS, clone, MATERIALS, MAX_THINGS, MAX_LIGHTS, newId, type Kind, type LightType, type LockKey, type Vec3, KINDS, KIND_LABEL, LIGHT_LABEL, LIGHT_TYPES, lightThing, mat, thing } from "@/engine/scene"
 import { notify } from "@/notice"
 import { pickCutout } from "@/io"
 import { WordBox } from "@/features/word-world"
@@ -25,10 +25,10 @@ import { type GizmoDrag, type GizmoMode, type Handle, beginDrag, dragTo, hitGizm
 import { WELCOME_KEY, toggleSheet, useSheet } from "./sheet"
 
 export const KIND_ICON: Record<Kind, React.ComponentType<{ className?: string }>> = {
-  cutout: ImagePlus, sphere: Circle, box: Box, pyramid: Triangle, cylinder: Cylinder, cone: Cone, torus: Donut, disc: Disc, stone: Diamond, blob: Droplet, tree: TreeDeciduous, pine: TreePine, crag: Mountain, model: Boxes, text: Type, light: Lightbulb,
+  cutout: ImagePlus, sphere: Circle, box: Box, pyramid: Triangle, cylinder: Cylinder, cone: Cone, torus: Donut, disc: Disc, stone: Diamond, blob: Droplet, tree: TreeDeciduous, pine: TreePine, crag: Mountain, model: Boxes, text: Type, light: Lightbulb, plane: Layers,
   ...Object.fromEntries(SHAPES.map((s) => [s.id, s.icon])),
 }
-export const ADDABLE = KINDS.filter((k) => k !== "model" && k !== "text" && k !== "cutout" && k !== "light")
+export const ADDABLE = KINDS.filter((k) => k !== "model" && k !== "text" && k !== "cutout" && k !== "light" && k !== "plane")
 export const LIGHT_ICON: Record<LightType, React.ComponentType<{ className?: string }>> = { radial: Lightbulb, spot: Flashlight, parallel: SunDim, area: RectangleHorizontal }
 export { LIGHT_LABEL, LIGHT_TYPES }
 /** Add a light of a kind, above what the camera looks at. */
@@ -39,6 +39,11 @@ export function newLight(type: LightType) {
 }
 const LOCKS: { key: LockKey; label: string }[] = [{ key: "sky", label: "Sky" }, { key: "sea", label: "Sea" }, { key: "land", label: "Land" }, { key: "things", label: "Things" }, { key: "camera", label: "Camera" }]
 
+/** Add a ground, water or cloud plane: it runs on for ever, at its own height, and is a thing like any other (move, hide, colour it). */
+export function newPlane(id: (typeof PLANE_KINDS)[number]["id"]) {
+  const p = PLANE_KINDS.find((x) => x.id === id)!
+  addThing(thing("plane", [0, p.y, 0], [...p.size] as Vec3, mat(p.material), { name: p.label }))
+}
 export function newThing(kind: Kind) {
   const w = get().world, c = w.cam.target
   const size: Vec3 = SHAPE_BY_ID[kind]?.size ?? (kind === "disc" ? [1.6, 0.08, 1.6] : kind === "crag" ? [3, 2.2, 3] : kind === "tree" || kind === "pine" ? [1.4, 1.8, 1.4] : [1.2, 1.2, 1.2])
@@ -109,10 +114,13 @@ export function Viewport() {
     raf = requestAnimationFrame(tick); return () => { cancelAnimationFrame(raf); e.live = false; e.time = 0; e.setWorld(get().world) }
   }, [sounding])
   React.useEffect(() => { engine?.setQuality(QUALITY[quality].samples) }, [quality])
-  React.useEffect(() => { engine?.setSelected(sel.type === "thing" ? sel.id : null); engine?.touch(true) }, [sel])
+  const pickKey = useApp((s) => selectedIds(s).join())
+  React.useEffect(() => { engine?.setSelected(sel.type === "thing" ? sel.id : null, pickKey ? pickKey.split(",") : []); engine?.touch(true) }, [sel, pickKey]) // every picked thing is outlined; the main one in white, the rest in gold
   React.useEffect(() => { engine?.setWires(wires) }, [wires])
   const grid = useApp((s) => s.grid)
   React.useEffect(() => { engine?.setGrid(grid.show ? grid.size : 0) }, [grid.show, grid.size, status.phase])
+  const draft = useApp((s) => s.draft)
+  React.useEffect(() => { engine?.setDraft(draft) }, [draft, status.phase])
   const phase = useApp((s) => s.phase)
   React.useEffect(() => { if (engine) { engine.livePhase = phase; engine.touch() } }, [phase])
   React.useEffect(() => { if (engine) { engine.mode = mask; engine.touch() } }, [mask])
@@ -259,6 +267,13 @@ export function Viewport() {
     const h = hitGizmo(engine.gizmoView({ w: css.w, h: css.h }), gs.gizmo, new THREE.Vector3(...(gs.gizmo === "move" ? [mid(0), mid(1), mid(2)] as [number, number, number] : main.pos)), main.rot, nx, ny)
     if ((h?.kind ?? "") + (h?.axis ?? "") !== (hot?.kind ?? "") + (hot?.axis ?? "")) setHot(h)
   }
+  /** A material swatch dropped on a thing in the picture (or on the title lettering) gives it that material. */
+  const dropMaterial = (e: React.DragEvent) => {
+    const name = e.dataTransfer.getData("application/x-chrometide-material"); if (!engine || !name) return
+    e.preventDefault(); const [nx, ny] = at(e), h = engine.pick(nx, ny), m = MATERIALS.find((x) => x.name === name); if (!m || !h) return
+    if (h.kind === "thing" && h.id) { const id = h.id; edit("material:" + name, (w) => { const t = w.things.find((x) => x.id === id); if (t) t.mat = clone(m) }); selectThing(id) }
+    else if (h.kind === "title") edit("material:" + name, (w) => { if (w.title) w.title.mat = clone(m) })
+  }
   const dbl = (e: React.MouseEvent) => { if (!engine || painting) return; const [nx, ny] = at(e), h = engine.pick(nx, ny); if (h && h.kind !== "sky") edit("focus", (w) => { w.cam.focus = Math.max(0.5, h.dist) }) }
 
   const pct = status.phase === "done" ? 1 : status.samples / Math.max(1, status.target)
@@ -266,7 +281,7 @@ export function Viewport() {
     <div ref={box} className="relative flex min-h-0 flex-1 flex-col items-center justify-center gap-3 overflow-hidden max-md:pb-2" data-testid="viewport">
       <div className="relative shadow-[0_30px_80px_-30px_rgba(0,0,0,.8)] ring-1 ring-white/10" style={{ width: css.w, height: css.h }}>
         <canvas ref={canvas} className={cn("block size-full touch-none rounded-[3px]", painting || (sculpt.tool !== "off" && sel.type === "land") ? "cursor-crosshair" : "cursor-grab active:cursor-grabbing")}
-          onPointerDown={down} onPointerMove={(e) => { move(e); hover(e) }} onPointerUp={up} onPointerCancel={up} onDoubleClick={dbl} onContextMenu={(e) => e.preventDefault()} aria-label="The world. Drag to look around." />
+          onPointerDown={down} onPointerMove={(e) => { move(e); hover(e) }} onPointerUp={up} onPointerCancel={up} onDragOver={(e) => { if (e.dataTransfer.types.includes("application/x-chrometide-material")) { e.preventDefault(); e.dataTransfer.dropEffect = "copy" } }} onDrop={dropMaterial} onDoubleClick={dbl} onContextMenu={(e) => e.preventDefault()} aria-label="The world. Drag to look around." />
         <div className="pointer-events-none absolute inset-x-0 bottom-0 h-0.5 overflow-hidden rounded-b-[3px]">
           <div className="h-full bg-white/70 transition-[width,opacity] duration-300" style={{ width: `${pct * 100}%`, opacity: status.phase === "done" ? 0 : 1 }} />
         </div>
@@ -306,6 +321,8 @@ export function Viewport() {
               <DropdownMenuItem data-testid="add-cutout" onClick={() => void pickCutout()}><ImagePlus className="size-4" /> Add cutout…</DropdownMenuItem>
               {ADDABLE.map((k) => { const I = KIND_ICON[k]; return <DropdownMenuItem key={k} onClick={() => newThing(k)}><I className="size-4" /> {KIND_LABEL[k]}</DropdownMenuItem> })}
               <DropdownMenuSeparator />
+              {PLANE_KINDS.map((p) => <DropdownMenuItem key={p.id} data-testid={`add-plane-${p.id}`} onClick={() => newPlane(p.id)}><Layers className="size-4" /> {p.label}</DropdownMenuItem>)}
+              <DropdownMenuSeparator />
               {LIGHT_TYPES.map((k) => { const I = LIGHT_ICON[k]; return <DropdownMenuItem key={k} data-testid={`add-light-${k}`} onClick={() => newLight(k)}><I className="size-4" /> {LIGHT_LABEL[k]}</DropdownMenuItem> })}
               <DropdownMenuSeparator />
               <DropdownMenuItem data-testid="add-terrain" onClick={addTerrain}><Mountain className="size-4" /> Add terrain</DropdownMenuItem>
@@ -318,6 +335,9 @@ export function Viewport() {
               className="glass-primary grid size-10 place-items-center rounded-lg text-primary-foreground transition-transform outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background active:scale-90">
               <Dices key={rolls} className="size-5 animate-[tumble_.5s_cubic-bezier(.3,1.5,.5,1)]" />
             </button>
+          </Tip>
+          <Tip label={draft ? "Draft mode: the picture stays a quick outline view so placing things is not interrupted. Tap to render fully again." : "Draft mode: stop the full render restarting while you place things"}>
+            <Button variant={draft ? "glass" : "ghost"} size="sm" className="h-8" aria-pressed={draft} data-testid="draft-toggle" onClick={() => patch({ draft: !draft })}><PencilRuler /> {draft ? "Draft" : "Draft off"}</Button>
           </Tip>
           <Popover>
             <PopoverTrigger render={<Button title="Grid and snapping for placing things" variant={grid.show || grid.snap ? "glass" : "ghost"} size="sm" className="h-8" data-testid="dock-grid" />}><Grid3x3 /> Grid</PopoverTrigger>
