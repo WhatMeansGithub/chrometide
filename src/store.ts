@@ -11,7 +11,7 @@ import { notify } from "./notice"
 export type Sel = { type: "sky" | "sea" | "title" | "camera" | "picture" | "sound" } | { type: "land"; id?: string } | { type: "thing"; id: string }
 export interface Saved { id: string; name: string; code: string; thumb: string; at: number }
 export interface State {
-  world: World; sel: Sel; locks: LockKey[]; past: World[]; future: World[]
+  world: World; sel: Sel; multi: string[]; gizmo: "move" | "rotate" | "scale" | "off"; locks: LockKey[]; past: World[]; future: World[]
   quality: number; status: Status; saved: Saved[]; sculpt: { tool: "off" | "raise" | "lower" | "smooth" | "erode"; size: number }
   wires: boolean; mask: number; dialog: null | "cover" | "loop" | "find" | "gallery"; rolls: number
   playhead: number; playing: boolean; timeline: boolean; phase: number | null
@@ -28,14 +28,14 @@ const loadSaved = (): Saved[] => {
 }
 
 let state: State = {
-  world: STARTERS[0](), sel: { type: "sky" }, locks: [], past: [], future: [], quality: 1,
+  world: STARTERS[0](), sel: { type: "sky" }, multi: [], gizmo: "move", locks: [], past: [], future: [], quality: 1,
   status: { phase: "blocks", samples: 0, target: 16 }, saved: loadSaved(), sculpt: { tool: "off", size: 0.12 },
   wires: true, mask: 0, dialog: null, rolls: 0, playhead: 0, playing: false, timeline: false, phase: null, song: null, sounding: false, mic: false, design: designOpts({ format: "cd" }),
 }
 const subs = new Set<() => void>()
 const emit = () => subs.forEach((f) => f())
 export const get = () => state
-export function patch(p: Partial<State>) { state = { ...state, ...p }; emit() }
+export function patch(p: Partial<State>) { state = { ...state, ...(p.sel && !p.multi ? { multi: [] } : {}), ...p }; emit() } // picking one thing drops the rest of a multiple selection
 export function useApp<T>(pick: (s: State) => T): T {
   return React.useSyncExternalStore((f) => { subs.add(f); return () => subs.delete(f) }, () => pick(state))
 }
@@ -89,6 +89,29 @@ export function removeTerrain(id: string) {
 }
 
 export const selectedThing = (s: State): Thing | undefined => (s.sel.type === "thing" ? s.world.things.find((t) => t.id === (s.sel as { id: string }).id) : undefined)
+/** The things picked: the main one first, then the ones added with Shift. */
+export const selectedIds = (s: State): string[] => s.sel.type === "thing" ? [s.sel.id, ...s.multi.filter((id) => id !== (s.sel as { id: string }).id && s.world.things.some((t) => t.id === id))] : []
+/** The picked things, as a list that only changes when the picking does. */
+export function usePicks(): string[] { const key = useApp((s) => selectedIds(s).join(",")); return React.useMemo(() => (key ? key.split(",") : []), [key]) }
+/** Add a thing to the picked ones, or take it out again. */
+export function toggleMulti(id: string) {
+  const ids = selectedIds(state)
+  if (!ids.length) { patch({ sel: { type: "thing", id } }); return }
+  const next = ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id]
+  if (!next.length) { patch({ sel: { type: "sky" } }); return }
+  patch({ sel: { type: "thing", id: next[0] }, multi: next.slice(1) })
+}
+export function selectAllThings() { const ids = state.world.things.filter((t) => !t.hidden).map((t) => t.id); if (ids.length) patch({ sel: { type: "thing", id: ids[0] }, multi: ids.slice(1) }) }
+/** Things and all that hangs from them, each once. */
+const withKids = (w: World, ids: string[]) => { const seen = new Set<string>(); for (const id of ids) { seen.add(id); for (const c of descendants(w, id)) seen.add(c.id) } return w.things.filter((t) => seen.has(t.id)) }
+/** Move several things (and what is attached to them) together. */
+export function shiftThings(ids: string[], d: [number, number, number], label = "move") {
+  edit(`${label}:${ids.join(",")}`, (w) => { for (const t of withKids(w, ids)) t.pos = t.pos.map((v, i) => v + d[i]) as Thing["pos"] }) }
+/** Change several things the same way, one by one (turning and sizing happen about each one's own middle). */
+export function editThings(ids: string[], label: string, fn: (t: Thing) => void) {
+  edit(`${label}:${ids.join(",")}`, (w) => { for (const t of w.things) if (ids.includes(t.id)) fn(t) }) }
+export function removeThings(ids: string[]) {
+  edit("remove" + ids.join(","), (w) => { for (const id of ids) { const up = w.things.find((t) => t.id === id)?.parent; w.things = w.things.filter((t) => t.id !== id); for (const t of w.things) if (t.parent === id) { if (up && !ids.includes(up)) t.parent = up; else delete t.parent } } }); patch({ sel: { type: "sky" } }) }
 /** Everything attached to a thing, and to those, and so on. */
 export const descendants = (w: World, id: string): Thing[] => { const out: Thing[] = []; for (let i = -1; i < out.length; i++) { const at = i < 0 ? id : out[i].id; for (const t of w.things) if (t.parent === at && !out.includes(t)) out.push(t) } return out }
 /** Change a thing. Whatever is attached to it moves by as much as it did. */

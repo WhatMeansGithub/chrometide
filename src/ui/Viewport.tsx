@@ -2,7 +2,7 @@
 // push the land up and down.
 import * as React from "react"
 import * as THREE from "three"
-import { Paintbrush, ImagePlus, Box, Boxes, Type, Circle, Cone, Copy, Cylinder, Dices, Diamond, Donut, Droplet, Hand, Lock, LockOpen, Mountain, Plus, Scissors, SlidersHorizontal, Sparkles, Trash2, TreeDeciduous, TreePine, Triangle, ArrowDownToLine, Disc, X, Lightbulb, Flashlight, SunDim, RectangleHorizontal, Layers } from "lucide-react"
+import { Paintbrush, ImagePlus, Box, Boxes, Type, Circle, Cone, Copy, Cylinder, Dices, Diamond, Donut, Droplet, Hand, Lock, LockOpen, Mountain, Plus, Scissors, SlidersHorizontal, Sparkles, Trash2, TreeDeciduous, TreePine, Triangle, ArrowDownToLine, Disc, X, Lightbulb, Flashlight, SunDim, RectangleHorizontal, Layers, Move, Rotate3d, Scaling, Link2, Unlink } from "lucide-react"
 
 import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
@@ -18,7 +18,8 @@ import { pickCutout } from "@/io"
 import { WordBox } from "@/features/word-world"
 import { SHAPE_BY_ID, SHAPES } from "@/engine/shapes"
 import { useIsMobile } from "@/hooks/use-mobile"
-import { addTerrain, selectedTerrainId, editTerrain, addThing, duplicateThing, edit, editThing, engine, get, patch, removeThing, rollDice, selectedThing, setEngine, shareLink, toggleLock, undo, useApp } from "@/store"
+import { addTerrain, selectedTerrainId, editTerrain, addThing, duplicateThing, edit, editThing, engine, get, patch, removeThing, removeThings, rollDice, selectedIds, usePicks, selectedThing, setEngine, setParent, shareLink, shiftThings, toggleLock, toggleMulti, undo, useApp } from "@/store"
+import { Gizmo } from "./Gizmo"
 
 import { WELCOME_KEY, toggleSheet, useSheet } from "./sheet"
 
@@ -109,7 +110,8 @@ export function Viewport() {
     raf = requestAnimationFrame(tick); return () => { cancelAnimationFrame(raf); e.live = false; e.time = 0; e.setWorld(get().world) }
   }, [sounding])
   React.useEffect(() => { engine?.setQuality(QUALITY[quality].samples) }, [quality])
-  React.useEffect(() => { engine?.setSelected(sel.type === "thing" ? sel.id : null); engine?.touch(true) }, [sel])
+  const multi = useApp((s) => s.multi), picks = usePicks(), gizmo = useApp((s) => s.gizmo)
+  React.useEffect(() => { engine?.setSelected(picks); engine?.touch(true) }, [sel, multi])
   React.useEffect(() => { engine?.setWires(wires) }, [wires])
   const phase = useApp((s) => s.phase)
   React.useEffect(() => { if (engine) { engine.livePhase = phase; engine.touch() } }, [phase])
@@ -128,7 +130,7 @@ export function Viewport() {
   }, [css])
 
   // ---------- touching the picture ----------
-  const drag = React.useRef<null | { mode: "orbit" | "thing" | "sun" | "sculpt" | "pan" | "paint"; id?: string; x: number; y: number; moved: boolean; planeY: number; off: [number, number]; hit: string }>(null)
+  const drag = React.useRef<null | { mode: "orbit" | "thing" | "sun" | "sculpt" | "pan" | "paint" | "toggle"; id?: string; last?: [number, number]; x: number; y: number; moved: boolean; planeY: number; off: [number, number]; hit: string }>(null)
   const pendingTouchStamp = React.useRef<ReturnType<Engine["pick"]> | null>(null)
   const pts = React.useRef(new Map<number, [number, number]>()); const pinch = React.useRef(0)
   const at = (e: { clientX: number; clientY: number }) => { const r = canvas.current!.getBoundingClientRect(); return [(e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height] as const }
@@ -164,8 +166,9 @@ export function Viewport() {
       else stamp(hit)
       return
     }
+    if (hit?.kind === "thing" && hit.id && (e.shiftKey || e.ctrlKey || e.metaKey)) { drag.current = { ...d, mode: "toggle" }; return } // Shift-click adds a thing to the picked ones, or takes it out
     if (hit?.kind === "thing" && hit.id) {
-      const t = w.things.find((x) => x.id === hit.id)!; patch({ sel: { type: "thing", id: t.id } })
+      const t = w.things.find((x) => x.id === hit.id)!; if (!selectedIds(get()).includes(t.id)) patch({ sel: { type: "thing", id: t.id } }); else if (get().sel.type === "thing" && (get().sel as { id: string }).id !== t.id) patch({ sel: { type: "thing", id: t.id }, multi: selectedIds(get()).filter((x) => x !== t.id) })
       const p = onPlane(nx, ny, t.pos[1]); drag.current = { ...d, mode: "thing", id: t.id, planeY: t.pos[1], off: p ? [t.pos[0] - p.x, t.pos[2] - p.z] : [0, 0] }; return
     }
     if (hit?.kind === "land" && get().sel.type === "land" && hit.id === selectedTerrainId(get()) && get().sculpt.tool !== "off") { drag.current = { ...d, mode: "sculpt" }; sculptAt(hit.id, hit.point[0], hit.point[2], get().sculpt.tool as SculptTool, get().sculpt.size); return }
@@ -197,8 +200,9 @@ export function Viewport() {
     if (d.mode === "orbit") edit("orbit", (w) => { w.cam.yaw -= dx * 0.006; w.cam.pitch = Math.max(0.01, Math.min(1.5, w.cam.pitch + dy * 0.004)) })
     else if (d.mode === "pan") edit("pan", (w) => { const b = engine!.ray(0.5, 0.5).basis, k = w.cam.dist * 0.0016; w.cam.target = [w.cam.target[0] - b.rt.x * dx * k + b.up.x * dy * k, Math.max(0, w.cam.target[1] - b.rt.y * dx * k + b.up.y * dy * k), w.cam.target[2] - b.rt.z * dx * k + b.up.z * dy * k] })
     else if (d.mode === "thing" && d.id && d.moved) {
-      if (e.altKey || e.shiftKey) editThing(d.id, "lift", (t) => { t.pos[1] = Math.max(-20, t.pos[1] - dy * get().world.cam.dist * 0.0022) })
-      else { const q = onPlane(nx, ny, d.planeY); if (q) editThing(d.id, "move", (t) => { t.pos[0] = q.x + d.off[0]; t.pos[2] = q.z + d.off[1] }) }
+      if (e.altKey || e.shiftKey) shiftThings(selectedIds(get()), [0, -dy * get().world.cam.dist * 0.0022, 0], "lift")
+      else { const q = onPlane(nx, ny, d.planeY), main = get().world.things.find((x) => x.id === d.id)
+        if (q && main) shiftThings(selectedIds(get()), [q.x + d.off[0] - main.pos[0], 0, q.z + d.off[1] - main.pos[2]], "move") } // everything picked goes along
     }
     else if (d.mode === "sun") { const { rd } = engine.ray(nx, ny); edit("sun", (w) => { w.sky.sun = { az: Math.atan2(rd.x, rd.z), el: Math.max(0.02, Math.asin(Math.max(-1, Math.min(1, rd.y)))) } }) }
     else if (d.mode === "sculpt") { const h = engine.pick(nx, ny); if (h && ((h.kind === "land" && h.id === d.id) || h.kind === "sea")) sculptAt(d.id, h.point[0], h.point[2], get().sculpt.tool as SculptTool, get().sculpt.size) }
@@ -207,6 +211,7 @@ export function Viewport() {
     if (e.type === "pointerup" && drag.current?.mode === "paint" && pendingTouchStamp.current) stamp(pendingTouchStamp.current)
     pendingTouchStamp.current = null
     pts.current.delete(e.pointerId); pinch.current = pinchDistance(); const d = drag.current; drag.current = null
+    if (d && !d.moved && d.mode === "toggle" && d.id) toggleMulti(d.id)
     if (d && !d.moved && d.mode === "orbit") { const k = d.hit; if (k === "land") patch({ sel: { type: "land", id: d.id } }); else if (k === "sky" || k === "sea" || k === "title") patch({ sel: { type: k } }) }
   }
   const wheel = React.useCallback((e: WheelEvent) => { e.preventDefault(); edit("zoom", (w) => { w.cam.dist = Math.max(3, Math.min(120, w.cam.dist * Math.exp(e.deltaY * 0.0012))) }) }, [])
@@ -222,6 +227,7 @@ export function Viewport() {
         <div className="pointer-events-none absolute inset-x-0 bottom-0 h-0.5 overflow-hidden rounded-b-[3px]">
           <div className="h-full bg-white/70 transition-[width,opacity] duration-300" style={{ width: `${pct * 100}%`, opacity: status.phase === "done" ? 0 : 1 }} />
         </div>
+        {engine && picked && !painting && !lost && !err && <Gizmo engine={engine} w={css.w} h={css.h} />}
         {err && <div className="absolute inset-0 grid place-items-center bg-background p-6 text-center text-sm text-muted-foreground" data-testid="trouble">{err}</div>}
         {lost && <PictureRest gone={lost === "gone"} />}
       </div>
@@ -229,12 +235,15 @@ export function Viewport() {
       {/* what you can do to the selected thing, right where it is */}
       {picked && (
         <div className="glass-panel absolute top-3 left-1/2 z-10 flex max-w-[calc(100%-1rem)] -translate-x-1/2 items-center gap-0.5 rounded-lg p-1" role="toolbar" aria-label={`${picked.name}: quick actions`} data-testid="thing-bar">
-          <span className="max-w-40 truncate px-2 text-[12.5px] font-medium">{picked.name}</span>
+          <span className="max-w-40 truncate px-2 text-[12.5px] font-medium">{picked.name}{picks.length > 1 ? ` +${picks.length - 1}` : ""}</span>
+          {([["move", Move, "Move handles (W)"], ["rotate", Rotate3d, "Turn rings (E)"], ["scale", Scaling, "Size boxes (R)"]] as const).map(([m, I, label]) => <Tip key={m} label={label}><Button variant={gizmo === m ? "glass" : "ghost"} size="icon-sm" aria-pressed={gizmo === m} aria-label={label} data-testid={`gizmo-${m}`} onClick={() => patch({ gizmo: gizmo === m ? "off" : m })}><I /></Button></Tip>)}
           <Tip label={picked.role === "cut" ? "It cuts a hole now: make it solid again" : "Cut a hole with it in what it touches"}><Button variant={picked.role === "cut" ? "glass" : "ghost"} size="icon-sm" aria-pressed={picked.role === "cut"} aria-label="Cut a hole with it" onClick={() => editThing(picked.id, "role", (t) => { t.role = t.role === "cut" ? "solid" : "cut" })}><Scissors /></Button></Tip>
+          {picks.length > 1 && <Tip label="Attach the other picked things to this one, so they all move together"><Button variant="ghost" size="sm" data-testid="group-picked-bar" onClick={() => picks.slice(1).forEach((id) => setParent(id, picked.id))}><Link2 /> Group</Button></Tip>}
+          {picked.parent && <Tip label="Let it go from the thing it is attached to"><Button variant="ghost" size="sm" onClick={() => setParent(picked.id, null)}><Unlink /> Detach</Button></Tip>}
           <Tip label="Rest it on the ground"><Button variant="ghost" size="icon-sm" aria-label="Rest it on the ground" onClick={() => { const g = engine?.groundAt(picked.pos[0], picked.pos[2]) ?? 0; editThing(picked.id, "land", (t) => { t.pos[1] = g + t.size[1] }) }}><ArrowDownToLine /></Button></Tip>
           <Tip label="Drag across land or water to paint copies"><Button variant={painting ? "glass" : "ghost"} size="sm" aria-pressed={painting} onClick={() => setBrushId(painting ? null : picked.id)}><Paintbrush /> Paint copies</Button></Tip>
           <Tip label="Make a copy (Ctrl D)"><Button variant="ghost" size="icon-sm" aria-label="Make a copy" onClick={() => duplicateThing(picked.id)}><Copy /></Button></Tip>
-          <Tip label="Remove it (Delete)"><Button variant="ghost" size="icon-sm" aria-label="Remove it" onClick={() => removeThing(picked.id)}><Trash2 /></Button></Tip>
+          <Tip label="Remove it (Delete)"><Button variant="ghost" size="icon-sm" aria-label="Remove it" onClick={() => removeThings(picks)}><Trash2 /></Button></Tip>
         </div>
       )}
 

@@ -92,7 +92,7 @@ export class Engine {
   private dirty = true; private lastChange = 0; private moving = false
   private stage = 0; private sample = 0; private scan = 0; private rows = 48; private target = 16
   private raf = 0; private lastTick = 0; private paused = false
-  private selected: string | null = null; private showWires = true
+  private selected = new Set<string>(); private showWires = true
   time = 0
   onStatus: (s: Status) => void = () => {}
   private lastStatus = ""
@@ -191,7 +191,7 @@ export class Engine {
   }
   setQuality(samples: number) { this.target = samples; this.status() }
   setWorld(w: World, opts: { soft?: boolean } = {}) { this.world = w; this.touch(opts.soft) }
-  setSelected(id: string | null) { this.selected = id }
+  setSelected(ids: string | string[] | null) { this.selected = new Set(ids === null ? [] : typeof ids === "string" ? [ids] : ids) }
   setWires(on: boolean) { this.showWires = on }
   /** Something changed: go back to the quick picture and start sharpening again once it is still. */
   touch(soft = false) { this.dirty = true; if (!soft) this.lastChange = performance.now() }
@@ -366,12 +366,12 @@ export class Engine {
     const w = this.world; if (!w || w.cam.pano || this.live) return
     const all = this.showWires && this.stage < 3 && this.sample === 0 && this.moving
     const want = new Set<string>()
-    for (const t of w.things) { if (t.hidden) continue; const lit = t.kind === "light"; if (!(all || t.id === this.selected || (lit && this.showWires))) continue; want.add(t.id)
+    for (const t of w.things) { if (t.hidden) continue; const lit = t.kind === "light"; if (!(all || this.selected.has(t.id) || (lit && this.showWires))) continue; want.add(t.id)
       let l = this.wires.get(t.id); const dial = SHAPE_BY_ID[t.kind]?.dial ? Math.round(num(t.round, 0.5, 0, 1) * 50) / 50 : 0, key = lit ? `light:${t.light?.type}` : `${t.kind}:${dial}` // a shape with a dial is outlined as dialled
       if (!l || l.userData.key !== key) { if (l) { this.wireScene.remove(l); l.geometry.dispose(); (l.material as THREE.Material).dispose() }
         l = new THREE.LineSegments(lit ? (LIGHT_WIRE[t.light?.type ?? "radial"] ?? LIGHT_WIRE.radial)() : (WIRE[t.kind] ?? WIRE.sphere)(dial), new THREE.LineBasicMaterial({ transparent: true, depthTest: false })); l.userData.key = key; this.wires.set(t.id, l); this.wireScene.add(l) }
       l.position.set(...t.pos); if (lit) { const k = t.light?.type === "area" ? 1 : 0.35; l.scale.set(t.light?.type === "area" ? t.size[0] : k, k, t.light?.type === "area" ? t.size[2] : k) } else l.scale.set(...t.size); l.rotation.set(THREE.MathUtils.degToRad(t.rot[1]), THREE.MathUtils.degToRad(t.rot[0]), THREE.MathUtils.degToRad(t.rot[2]), "YXZ")
-      const mat = l.material as THREE.LineBasicMaterial; const sel = t.id === this.selected
+      const mat = l.material as THREE.LineBasicMaterial; const sel = this.selected.has(t.id)
       mat.color.set(sel ? (t.role === "cut" ? 0xff7a5c : 0xffffff) : lit ? 0xffd27a : 0x9fe8ff); mat.opacity = sel ? 0.95 : lit ? 0.7 : 0.45; l.visible = true }
     for (const [id, l] of this.wires) if (!want.has(id)) { l.visible = false; if (!w.things.some((t) => t.id === id)) { this.wireScene.remove(l); l.geometry.dispose(); (l.material as THREE.Material).dispose(); this.wires.delete(id) } }
     if (!want.size) return
@@ -418,6 +418,14 @@ export class Engine {
     const b = camBasis(cam), mn = Math.min(this.w, this.h); b.pos.y = Math.max(b.pos.y, 0.25)
     const ux = ((nx - 0.5) * this.w) / mn * 2, uy = ((0.5 - ny) * this.h) / mn * 2
     return { ro: b.pos, rd: b.fw.clone().multiplyScalar(b.focal).addScaledVector(b.rt, ux).addScaledVector(b.up, uy).normalize(), basis: b }
+  }
+  /** Where a point of the world lands in the picture: across and down from 0 to 1, and how far in front of the camera. Null behind it. */
+  project(p: ArrayLike<number>, cam = this.world!.cam): { nx: number; ny: number; z: number } | null {
+    const b = this.ray(0.5, 0.5, cam).basis, mn = Math.min(this.w, this.h)
+    const dx = p[0] - b.pos.x, dy = p[1] - b.pos.y, dz = p[2] - b.pos.z
+    const z = dx * b.fw.x + dy * b.fw.y + dz * b.fw.z; if (z < 0.05) return null
+    const ux = b.focal * (dx * b.rt.x + dy * b.rt.y + dz * b.rt.z) / z, uy = b.focal * (dx * b.up.x + dy * b.up.y + dz * b.up.z) / z
+    return { nx: 0.5 + ux * mn / (2 * this.w), ny: 0.5 - uy * mn / (2 * this.h), z }
   }
   /** What is under a point of the view. */
   pick(nx: number, ny: number): Hit | null {

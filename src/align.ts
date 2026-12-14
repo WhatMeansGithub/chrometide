@@ -1,7 +1,7 @@
 // Bryce's Align: line a thing up with another thing (or with everything else) along an axis, by its low edge, its middle or its high edge.
 import * as THREE from "three"
 
-import { type Thing, type Vec3 } from "./engine/scene"
+import { type Thing, type Vec3, type World } from "./engine/scene"
 import { descendants, edit } from "./store"
 
 export type AlignMode = "low" | "centre" | "high"
@@ -23,13 +23,18 @@ export function span(ts: Thing[], axis: number): [number, number] {
 }
 
 /** Slide a thing (and what is attached to it) along one axis until its edge or middle meets the same edge or middle of the reference: another thing, or all the others together (ref "*"). */
-export function alignThing(id: string, ref: string, axis: 0 | 1 | 2, mode: AlignMode) {
-  edit(`align${axis}:${id}`, (w) => {
+export function alignThing(id: string, ref: string, axis: 0 | 1 | 2, mode: AlignMode) { alignThings([id], ref, axis, mode) }
+/** The same for several things at once (each against the reference, not against each other). */
+export function alignThings(ids: string[], ref: string, axis: 0 | 1 | 2, mode: AlignMode) {
+  edit(`align${axis}:${ids.join(",")}`, (w) => { for (const id of ids) alignIn(w, id, ref, axis, mode) })
+}
+function alignIn(w: World, id: string, ref: string, axis: 0 | 1 | 2, mode: AlignMode) {
+  {
     const t = w.things.find((x) => x.id === id); if (!t || t.kind === "light") return
     const others = ref === "*" ? w.things.filter((x) => x.id !== id && x.kind !== "plane" && x.kind !== "light" && !x.hidden) : w.things.filter((x) => x.id === ref)
     if (!others.length || others.some((o) => o.id === id)) return
     const [rlo, rhi] = span(others, axis), h = halfExtents(t)[axis], target = edgeOf(rlo, rhi, mode)
     const delta = mode === "low" ? target - (t.pos[axis] - h) : mode === "high" ? target - (t.pos[axis] + h) : target - t.pos[axis]
     if (!isFinite(delta) || delta === 0) return
-    for (const c of [t, ...descendants(w, id)]) { const p = [...c.pos] as Vec3; p[axis] += delta; c.pos = p } })
+    for (const c of [t, ...descendants(w, id)]) { const p = [...c.pos] as Vec3; p[axis] += delta; c.pos = p } }
 }

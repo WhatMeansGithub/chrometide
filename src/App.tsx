@@ -3,7 +3,7 @@ import * as React from "react"
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar"
 import { TooltipProvider } from "@/components/ui/tooltip"
 import { cn } from "@/lib/utils"
-import { duplicateThing, edit, editThing, get, loadFromHash, patch, redo, removeThing, rollDice, undo, useApp } from "@/store"
+import { duplicateThing, edit, editThing, get, loadFromHash, patch, redo, removeThings, rollDice, selectAllThings, selectedIds, undo, useApp } from "@/store"
 
 import { FEATURES, preloadFeatures } from "./features"
 import { AppSidebar } from "./ui/AppSidebar"
@@ -46,10 +46,13 @@ export function App() {
       if (e.key === "/") { e.preventDefault(); patch({ dialog: "find" }) }
       else if (e.key === " ") { e.preventDefault(); rollDice() }
       else if (s.sel.type === "thing") { const id = s.sel.id
-        if (e.key === "Delete" || e.key === "Backspace") { e.preventDefault(); removeThing(id) }
+        if (e.key === "Delete" || e.key === "Backspace") { e.preventDefault(); removeThings(selectedIds(s)) }
+        else if (mod && e.key.toLowerCase() === "a") { e.preventDefault(); selectAllThings() }
+        else if (!mod && !e.altKey && ["w", "e", "r"].includes(e.key.toLowerCase())) { e.preventDefault(); patch({ gizmo: ({ w: "move", e: "rotate", r: "scale" } as const)[e.key.toLowerCase() as "w" | "e" | "r"] }) }
         else if (mod && e.key.toLowerCase() === "d") { e.preventDefault(); duplicateThing(id) }
         else if (e.key.startsWith("Arrow")) { e.preventDefault(); const k = e.shiftKey ? 1 : 0.25; editThing(id, "nudge", (t) => { if (e.key === "ArrowLeft") t.pos[0] -= k; if (e.key === "ArrowRight") t.pos[0] += k; if (e.key === "ArrowUp") t.pos[e.altKey ? 1 : 2] += e.altKey ? k : -k; if (e.key === "ArrowDown") t.pos[e.altKey ? 1 : 2] += e.altKey ? -k : k }) }
         else if (e.key === "Escape") patch({ sel: { type: "sky" } }) }
+      else if (mod && e.key.toLowerCase() === "a" && s.world.things.length) { e.preventDefault(); selectAllThings() }
       else if (/^[1-7]$/.test(e.key)) { const i = +e.key - 1, v = s.world.views[i]; if (e.shiftKey || !v) edit("view-save" + i, (w) => { w.views[i] = { ...w.cam } }); else edit("view-go" + i, (w) => { w.cam = { ...v } }) }
     }
     addEventListener("keydown", key); return () => removeEventListener("keydown", key)
