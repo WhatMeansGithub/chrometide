@@ -33,7 +33,7 @@ function arrangeAll(how: "row" | "ring" | "level") {
 function scatter(t: Thing) {
   const spots = Array.from({ length: 6 }, () => { const a = Math.random() * 6.283, d = t.size[0] * (2 + Math.random() * 5), x = t.pos[0] + Math.cos(a) * d, z = t.pos[2] + Math.sin(a) * d, k = 0.45 + Math.random() * 0.8
     return { x, z, k, g: engine?.groundAt(x, z) ?? 0, turn: Math.random() * 360 } })
-  edit("scatter" + t.id, (w) => { spots.forEach((s, i) => { if (w.things.length >= 20) return; const c = clone(t); c.id = newId(); c.name = `${t.name} ${i + 2}`; c.size = t.size.map((v) => v * s.k) as Vec3; c.pos = [s.x, s.g + c.size[1], s.z]; c.rot = [s.turn, t.rot[1], t.rot[2]]; w.things.push(c) }) })
+  edit("scatter" + t.id, (w) => { spots.forEach((s, i) => { if (w.things.length >= MAX_THINGS) return; const c = clone(t); c.id = newId(); c.name = `${t.name} ${i + 2}`; c.size = t.size.map((v) => v * s.k) as Vec3; c.pos = [s.x, s.g + c.size[1], s.z]; c.rot = [s.turn, t.rot[1], t.rot[2]]; w.things.push(c) }) })
 }
 
 const grad = (a: string, b: string) => `linear-gradient(${a}, ${b})`
