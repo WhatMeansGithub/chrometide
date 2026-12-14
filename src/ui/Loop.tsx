@@ -27,7 +27,7 @@ export function worldAt(w: World, o: LoopOpts, t: number): { world: World; time:
   // clouds and water cannot circle back on their own, so they breathe out and in again
   return { world: x, time: o.drift ? (1 - Math.cos(t * Math.PI * 2)) * 0.5 * o.seconds * 0.6 : 0, phase: t }
 }
-const pickType = () => ["video/webm;codecs=vp9", "video/webm;codecs=vp8", "video/webm", "video/mp4"].find((t) => typeof MediaRecorder !== "undefined" && MediaRecorder.isTypeSupported(t))
+const pickType = () => ["video/mp4;codecs=avc1.640028", "video/mp4;codecs=avc1", "video/mp4", "video/webm;codecs=vp9", "video/webm;codecs=vp8", "video/webm"].find((t) => typeof MediaRecorder !== "undefined" && MediaRecorder.isTypeSupported(t))
 
 export async function recordLoop(w: World, o: LoopOpts, onProgress: (f: number, frame: HTMLCanvasElement) => void, alive: () => boolean): Promise<Blob | null> {
   if (!engine) return null; const type = pickType(); if (!type) return null
