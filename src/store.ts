@@ -63,6 +63,11 @@ export function edit(label: string, fn: (w: World) => void, groupWindowMs = 700)
   lastLabel = label; lastAt = now; emit(); tap(label)
 }
 export function replaceWorld(w: World, label = "replace") { lastLabel = label; lastAt = 0; state = { ...state, world: w, past: [...state.past.slice(-80), state.world], future: [], sel: { type: "sky" } }; emit(); tap(label) }
+/** Open a project: its world, and the steps of undo and redo it was saved with. */
+export function loadProject(world: World, past: World[] = [], future: World[] = []) {
+  lastLabel = "open-project"; lastAt = 0
+  state = { ...state, world, past: past.slice(-80), future, sel: { type: "sky" }, picks: [] }; emit(); tap("open-project")
+}
 export function undo() { const p = state.past.at(-1); if (!p) return; lastAt = 0; state = { ...state, world: p, past: state.past.slice(0, -1), future: [state.world, ...state.future] }; emit(); tap("undo") }
 export function redo() { const f = state.future[0]; if (!f) return; lastAt = 0; state = { ...state, world: f, past: [...state.past, state.world], future: state.future.slice(1) }; emit(); tap("redo") }
 
