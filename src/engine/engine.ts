@@ -6,7 +6,7 @@ import * as THREE from "three"
 import { LH, LW, glyphLayer, titleField } from "./lettering"
 import { type Land, type Camera, MAX_TERRAINS, type Material, type Thing, type World, FALLOFFS, KINDS, LIGHT_TYPES, ROLES, SEA_KINDS, TEXTURES, lightSpec } from "./scene"
 import { AXIS_COLOR, HOT_COLOR, RING_STEPS, type GizmoMode, gizmoUnit, handleAxes, handleKey, ringPoints, type Handle, type View } from "./gizmo"
-import { DISPLAY_FRAG, MAT_COLS, MAXL, MAXO, TRACE_FRAG, VERT } from "./shader"
+import { DISPLAY_FRAG, MAT_COLS, MAXL, MAXO, OBJ_ROWS, TRACE_FRAG, VERT } from "./shader"
 import { SHAPES, SHAPE_BY_ID } from "./shapes"
 
 export type Phase = "moving" | "blocks" | "refining" | "done"
@@ -73,6 +73,7 @@ export class Engine {
   private traceScene = new THREE.Scene(); private showScene = new THREE.Scene(); private cam = new THREE.Camera()
   private traceMat!: THREE.RawShaderMaterial; private showMat!: THREE.RawShaderMaterial
   private low!: THREE.WebGLRenderTarget; private acc!: THREE.WebGLRenderTarget; private pickRT: THREE.WebGLRenderTarget | null = null
+  private objTex!: THREE.DataTexture; private objData = new Float32Array(MAXO * OBJ_ROWS * 4)
   private matTex!: THREE.DataTexture; private matData = new Float32Array(MAT_COLS * (MAXO + 1) * 4)
   private letterTex: THREE.DataTexture | null = null; private letterKey = ""
   private sculptTex!: THREE.DataArrayTexture; private sculptKeys: (string | undefined)[] = []
@@ -92,7 +93,7 @@ export class Engine {
   private dirty = true; private lastChange = 0; private moving = false
   private stage = 0; private sample = 0; private scan = 0; private rows = 48; private target = 16
   private raf = 0; private lastTick = 0; private paused = false
-  private selected: string | null = null; private showWires = true
+  private selected: string | null = null; private alsoSelected = new Set<string>(); private showWires = true
   /** the transform tool: drawn on the thing it is set on, in the world's own axes */
   private gizmo: { mode: GizmoMode; center: [number, number, number]; rot: [number, number, number]; hot: Handle | null } | null = null
   private gizmoGroup = new THREE.Group(); private gizmoKey = ""
@@ -122,7 +123,12 @@ export class Engine {
       sand: new THREE.Vector3(), grass: new THREE.Vector3(), rock: new THREE.Vector3(),
     })) }
     this.u.uTitlePose = { value: new THREE.Vector4() }
-    for (const n of ["uOP", "uOS", "uR0", "uR1", "uR2"]) this.u[n] = { value: Array.from({ length: MAXO }, () => new THREE.Vector4()) }
+    // each thing's numbers live in a texture (column = thing, row = which of uOP uOS uR0 uR1 uR2), not in uniforms, so the
+    // number of things is not held down by how many uniforms a graphics card has; these rows write into it like vectors
+    this.objTex = new THREE.DataTexture(this.objData, MAXO, OBJ_ROWS, THREE.RGBAFormat, THREE.FloatType); this.objTex.needsUpdate = true
+    this.u.uObj = { value: this.objTex }
+    const objRow = (row: number) => Array.from({ length: MAXO }, (_, i) => ({ set: (x: number, y: number, z: number, w: number) => { this.objData.set([x, y, z, w], (row * MAXO + i) * 4) } }))
+    ;["uOP", "uOS", "uR0", "uR1", "uR2"].forEach((n, row) => { this.u[n] = { value: objRow(row) } })
     const v4s = () => Array.from({ length: MAXL }, () => new THREE.Vector4())
     this.u.uLP = { value: v4s() }; this.u.uLC = { value: Array.from({ length: MAXL }, () => new THREE.Vector3()) }; this.u.uLD = { value: Array.from({ length: MAXL }, () => new THREE.Vector4(0, -1, 0, -2)) }
     this.u.uLX = { value: v4s() }; this.u.uLA = { value: v4s() }; this.u.uLB = { value: v4s() }
@@ -189,7 +195,8 @@ export class Engine {
   }
   setQuality(samples: number) { this.target = samples; this.status() }
   setWorld(w: World, opts: { soft?: boolean } = {}) { this.world = w; this.touch(opts.soft) }
-  setSelected(id: string | null) { this.selected = id }
+  /** The main thing picked, and every other thing picked with it: all of them show their outline. */
+  setSelected(id: string | null, all: string[] = id ? [id] : []) { this.selected = id; this.alsoSelected = new Set(all) }
   setWires(on: boolean) { this.showWires = on }
   /** Draft: the picture stays a quick coarse view with outlines on everything, and the full render never starts, so placing things is not interrupted. Off, the full render begins again. */
   draft = false
@@ -307,7 +314,7 @@ export class Engine {
       e.set(THREE.MathUtils.degToRad(o.rot[1]), THREE.MathUtils.degToRad(o.rot[0] + Math.round(o.spin ?? 0) * phase * 360), THREE.MathUtils.degToRad(o.rot[2]), "YXZ"); m4.makeRotationFromEuler(e)
       const el = m4.elements // columns of the rotation = rows of its inverse
       const bent = o.kind === "text" && o.text && (o.text.bend || o.text.arch)
-      const bound = Math.hypot(sz[0], sz[1], sz[2]) * (o.kind === "blob" ? 1.6 : bent ? 1.9 : 1.02) + (o.kind === "blob" ? 0.5 : 0)
+      const bound = o.kind === "plane" ? 1e5 : Math.hypot(sz[0], sz[1], sz[2]) * (o.kind === "blob" ? 1.6 : bent ? 1.9 : 1.02) + (o.kind === "blob" ? 0.5 : 0)
       u.uR0.value[i].set(el[0], el[1], el[2], Math.max(0, ROLES.indexOf(o.role))); u.uR1.value[i].set(el[4], el[5], el[6], Math.min(3, Math.max(0, Math.round(o.group || 0)))); u.uR2.value[i].set(el[8], el[9], el[10], bound)
       this.putMat(i, o.mat)
       if (o.kind === "text") { const t = o.text ?? { str: o.name, font: "sans", style: "solid", edge: "round", bevel: 0.03, stroke: 0.035, bend: 0, arch: 0 }, g = this.glyphFor(t.str || " ", t.font), hgt = sz[1] * 2
@@ -346,7 +353,7 @@ export class Engine {
       u.uLetters.value = this.letterTex; u.uTitleBox.value.set(hw, hh, num(ti.depth, 0.5, 0.05, 6)); u.uTitlePose.value.set(num(ti.x, 0), hh + num(ti.lift, 0.8, -5, 60), num(ti.z, 0), num(ti.yaw, 0))
       this.putMat(MAXO, ti.mat)
     } else u.uTitleBox.value.set(0, 0, 0)
-    this.matTex.needsUpdate = true
+    this.objTex.needsUpdate = true; this.matTex.needsUpdate = true
     u.uRes.value.set(vw, vh); this.showMat.uniforms.uBloom.value = num(w.bloom, 0, 0, 1.5)
   }
   /** The world's picture (for materials) and imported shape, loaded into textures when they change. */
@@ -409,13 +416,13 @@ export class Engine {
     const w = this.world; if (!w || w.cam.pano || this.live) return
     const all = this.showWires && this.stage < 3 && this.sample === 0 && this.moving
     const want = new Set<string>()
-    for (const t of w.things) { if (t.hidden) continue; const lit = t.kind === "light"; if (!(all || t.id === this.selected || (lit && this.showWires))) continue; want.add(t.id)
+    for (const t of w.things) { if (t.hidden) continue; const lit = t.kind === "light"; if (!(all || this.alsoSelected.has(t.id) || (lit && this.showWires))) continue; want.add(t.id)
       let l = this.wires.get(t.id); const dial = SHAPE_BY_ID[t.kind]?.dial ? Math.round(num(t.round, 0.5, 0, 1) * 50) / 50 : 0, key = lit ? `light:${t.light?.type}` : `${t.kind}:${dial}` // a shape with a dial is outlined as dialled
       if (!l || l.userData.key !== key) { if (l) { this.wireScene.remove(l); l.geometry.dispose(); (l.material as THREE.Material).dispose() }
         l = new THREE.LineSegments(lit ? (LIGHT_WIRE[t.light?.type ?? "radial"] ?? LIGHT_WIRE.radial)() : (WIRE[t.kind] ?? WIRE.sphere)(dial), new THREE.LineBasicMaterial({ transparent: true, depthTest: false })); l.userData.key = key; this.wires.set(t.id, l); this.wireScene.add(l) }
       l.position.set(...t.pos); if (lit) { const k = t.light?.type === "area" ? 1 : 0.35; l.scale.set(t.light?.type === "area" ? t.size[0] : k, k, t.light?.type === "area" ? t.size[2] : k) } else l.scale.set(...t.size); l.rotation.set(THREE.MathUtils.degToRad(t.rot[1]), THREE.MathUtils.degToRad(t.rot[0]), THREE.MathUtils.degToRad(t.rot[2]), "YXZ")
-      const mat = l.material as THREE.LineBasicMaterial; const sel = t.id === this.selected
-      mat.color.set(sel ? (t.role === "cut" ? 0xff7a5c : 0xffffff) : lit ? 0xffd27a : 0x9fe8ff); mat.opacity = sel ? 0.95 : lit ? 0.7 : 0.45; l.visible = true }
+      const mat = l.material as THREE.LineBasicMaterial; const main = t.id === this.selected, sel = main || this.alsoSelected.has(t.id)
+      mat.color.set(sel ? (t.role === "cut" ? 0xff7a5c : main ? 0xffffff : 0xffe08a) : lit ? 0xffd27a : 0x9fe8ff); mat.opacity = sel ? 0.95 : lit ? 0.7 : 0.45; l.visible = true }
     for (const [id, l] of this.wires) if (!want.has(id)) { l.visible = false; if (!w.things.some((t) => t.id === id)) { this.wireScene.remove(l); l.geometry.dispose(); (l.material as THREE.Material).dispose(); this.wires.delete(id) } }
     if (!want.size && !this.gizmo) { this.wireScene.remove(this.gizmoGroup); return }
     this.syncWireCam(); const c = this.wireCam
