@@ -9,7 +9,7 @@ import { Switch } from "@/components/ui/switch"
 import { QUALITY } from "@/engine/engine"
 import { SHAPE_BY_ID } from "@/engine/shapes"
 import {
-  type Camera, type Kind, type LockKey, type Material, type Thing, type Vec3, type World, FRAMES, KINDS, KIND_LABEL, LANDS, MATERIALS, SEAS, SEA_KINDS, SKIES, TEXTURES,
+  type Camera, type Kind, type LockKey, type Material, type Thing, type Vec3, type World, FRAMES, KINDS, MAX_THINGS, KIND_LABEL, LANDS, MATERIALS, SEAS, SEA_KINDS, SKIES, TEXTURES,
   applySky, camFrom, clone, mat, newId, seaFrom, skyFrom, thing, FALLOFFS, LIGHT_TYPES, type Light, type LightType, lightSpec,
 } from "@/engine/scene"
 import { rollTerrain, addTerrain, editTerrain, removeTerrain, selectedTerrainId, terrainById, edit, editThing, engine, get, patch, previewMoves, removeThing, rollDice, selectedThing, useApp, alignThings, anchorThings, distributeThings, removeThings, selectedIds, wouldLoop } from "@/store"
@@ -248,13 +248,13 @@ function ThingPanel() {
   const repeat = (ring: boolean) => edit("repeat" + t.id, (w) => { const n = 5; for (let i = 1; i <= n; i++) { const c = clone(t); c.id = newId(); c.name = `${t.name} ${i + 1}`
     if (ring) { const a = (i / (n + 1)) * Math.PI * 2, r = Math.hypot(t.pos[0], t.pos[2]) || 4, a0 = Math.atan2(t.pos[2], t.pos[0]); c.pos = [Math.cos(a0 + a) * r, t.pos[1], Math.sin(a0 + a) * r]; c.rot = [t.rot[0] - (a * 180) / Math.PI, t.rot[1], t.rot[2]] }
     else { c.pos = [t.pos[0] + i * t.size[0] * 2.4, t.pos[1], t.pos[2]]; c.size = t.size.map((s) => s * Math.pow(0.86, i)) as Vec3 }
-    if (w.things.length < 20) w.things.push(c) } })
+    if (w.things.length < MAX_THINGS) w.things.push(c) } })
   return (<>
     {t.kind === "text" && t.text && <TextSection t={t} />}
     <Section title="Shape" action={<Button variant="ghost" size="xs" onClick={() => removeThing(t.id)}><Trash2 /> Remove</Button>}>
       <Input value={t.name} onChange={(e) => set("name", (k) => { k.name = e.target.value.slice(0, 40) })} className="h-7 text-[12.5px]" aria-label="Name" />
       {t.kind === "cutout" && <p className="text-[11.5px] text-muted-foreground">One PNG per world. Its copies share the image. Share links include the PNG.</p>}
-      {t.kind !== "cutout" && t.kind !== "text" && t.kind !== "model" && <Row label="Kind"><select value={t.kind} onChange={(e) => set("kind", (k) => { k.kind = e.target.value as Kind })} className="h-6 rounded-sm bg-muted/60 px-1.5 text-[12px] outline-none">{KINDS.filter((k) => k !== "cutout" && k !== "text" && k !== "model" && k !== "light").map((k) => <option key={k} value={k}>{KIND_LABEL[k]}</option>)}</select></Row>}
+      {t.kind !== "cutout" && t.kind !== "text" && t.kind !== "model" && t.kind !== "plane" && <Row label="Kind"><select value={t.kind} onChange={(e) => set("kind", (k) => { k.kind = e.target.value as Kind })} className="h-6 rounded-sm bg-muted/60 px-1.5 text-[12px] outline-none">{KINDS.filter((k) => k !== "plane" && k !== "cutout" && k !== "text" && k !== "model" && k !== "light").map((k) => <option key={k} value={k}>{KIND_LABEL[k]}</option>)}</select></Row>}
       {(t.kind === "box" || t.kind === "torus" || t.kind === "stone") && <Dial label={t.kind === "box" ? "Round edges" : t.kind === "torus" ? "Thickness" : "Shape"} value={t.round} min={t.kind === "box" ? 0 : 0.05} max={t.kind === "box" ? 0.5 : 1} onChange={(v) => set("round", (k) => { k.round = v })} />}
       {SHAPE_BY_ID[t.kind]?.dial && <Dial label={SHAPE_BY_ID[t.kind]!.dial!.label} value={t.round} onChange={(v) => set("round", (k) => { k.round = v })} />}
     </Section>
