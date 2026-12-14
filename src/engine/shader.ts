@@ -447,7 +447,7 @@ vec3 trace(vec3 ro, vec3 rd){
   int stage = 0, bounce = 0, primMask = 0; bool inside = false, ended = false;
   // the surface the ray met, kept for the stages after
   int kind = 0, id = -1; float t = 0.; vec3 p = vec3(0.), n = vec3(0., 1., 0.);
-  vec3 alb = vec3(0.), lp = vec3(0.), pS = vec3(0.), pT = vec3(0.), lampN = vec3(0., 1., 0.), amb = vec3(0.), lamp = vec3(0.), L = uSunDir;
+  vec3 alb = vec3(0.), lp = vec3(0.), pS = vec3(0.), pT = vec3(0.), lampN = vec3(0., 1., 0.), amb = vec3(0.), lamp = vec3(0.), lampSp = vec3(0.), lampL = vec3(0., 1., 0.), L = uSunDir;
   vec4 m0 = vec4(0.), m1 = vec4(0.), m2 = vec4(0.), m3 = vec4(0.), m4 = vec4(0.); float glow = 0., sh = 1., depth = 1e3; bool wantLamps = false, cloud = false;
   vec3 rayQ = vec3(0.), cloudPin = vec3(0.); float rayReach = 0., cloudT0 = 0.;
   for (int it = ZERO; it < 56; it++) {
@@ -474,6 +474,7 @@ vec3 trace(vec3 ro, vec3 rd){
         int fo = int(uLX[l].z + .5); lfall = fo == 0 ? 1. : fo == 1 ? 1. / (1. + d * .3) : 1. / (1. + ld2 * .06);
         reach = d - uLP[l].w - .02;
       }
+      lampL = Ll;
       if (lnl <= 0. || lspot <= 0.) { go = false; lnl = 0.; }
       else if (reach < 0.) { go = false; lfall = 1.; } // within the lamp itself: lit in full
       else { qo = p + lampN * .006; qd = Ll; qmax = reach; }
@@ -595,13 +596,15 @@ vec3 trace(vec3 ro, vec3 rd){
       L = uSunDir; if (uPreview == 0 && uSunSoft > 0.) L = normalize(L + rndBall() * uSunSoft);
       stage = 2; continue;
     }
-    if (stage == 2) { sh = s; lamp = vec3(0.); stage = wantLamps ? 3 : ST_LIT; }
+    if (stage == 2) { sh = s; lamp = vec3(0.); lampSp = vec3(0.); stage = wantLamps ? 3 : ST_LIT; }
     else if (stage == ST_CLOUD) { // through the cloud: its light is gathered, and the ray goes on from its far side
       col += thr * gCloudAcc; thr *= gCloudTr; if (max(thr.r, max(thr.g, thr.b)) < .012) { ended = true; break; }
       clearDistance = max(0., clearDistance - max(th, 0.));
       ro = cloudPin + rd * (th + .02); stage = 0;
       bounce++; if (bounce >= uBounces) break; continue;
-    } else { lamp += uLC[l] * lnl * lspot * s * lfall; stage = l + 1 < uNLight ? stage + 1 : ST_LIT; }
+    } else { vec3 lit = uLC[l] * lnl * lspot * s * lfall; lamp += lit;
+      if (kind == 3 && lnl > 0.) { float g = m3.x; lampSp += lit * pow(max(dot(lampN, normalize(lampL - rd)), 0.), mix(8., 260., g * g)) * m2.w * (.3 + 1.7 * g); } // a lamp's highlight on a shiny thing
+      stage = l + 1 < uNLight ? stage + 1 : ST_LIT; }
     if (stage != ST_LIT) continue;
 
     // ---- the sun's shadow and the lamps are known: light the surface, and send the ray on
@@ -674,7 +677,7 @@ vec3 trace(vec3 ro, vec3 rd){
       vec3 dif = alb * m2.x * (amb * (.85 + .3 * n.y) + uSunCol * nl * 1.1 + lamp);
       refl = clamp(m2.y + (1. - m2.y) * fr * (.25 + .5 * m2.w), 0., 1.);
       tint = mix(vec3(1.), alb, m2.z);
-      col += thr * (spec + alb * glow);
+      col += thr * (spec + lampSp * mix(vec3(1.), alb, m2.z) + alb * glow);
       if (clear > .001) {
         col += thr * (1. - refl) * (1. - clear) * dif;
         bool through;

@@ -217,7 +217,7 @@ export const MATERIAL_GROUPS: { title: string; items: Material[] }[] = [
     M("Mirror", "#f0f4f8", { diffuse: 0.02, reflect: 0.98, metal: 0.4, gloss: 1, shine: 1 }), M("Tinted mirror", "#9ac4ff", { diffuse: 0.02, reflect: 0.9, metal: 0.5, gloss: 1, shine: 1 }),
   ]),
   G("Metals", [
-    M("Chrome", "#eef2f6", { diffuse: 0.06, reflect: 0.9, metal: 0.75, gloss: 1 }), M("Gold", "#f5b83a", METAL), M("Brushed steel", "#b9c0c8", { diffuse: 0.15, reflect: 0.75, metal: 0.5, gloss: 0.55 }),
+    M("Chrome", "#d9dee6", { diffuse: 0.04, reflect: 0.92, metal: 0.92, gloss: 1 }), M("Gold", "#f5b83a", METAL), M("Brushed steel", "#b9c0c8", { diffuse: 0.15, reflect: 0.75, metal: 0.5, gloss: 0.55 }),
     M("Copper", "#e0794a", { diffuse: 0.08, reflect: 0.85, metal: 0.9, gloss: 0.9 }), M("Silver", "#dcdfe4", { diffuse: 0.06, reflect: 0.9, metal: 0.85, gloss: 1 }), M("Bronze", "#b0763a", { diffuse: 0.1, reflect: 0.75, metal: 0.85, gloss: 0.8 }),
     M("Brass", "#d4a83a", { diffuse: 0.1, reflect: 0.8, metal: 0.85, gloss: 0.85 }), M("Rose gold", "#e8a898", METAL), M("Titanium", "#8a9098", { diffuse: 0.12, reflect: 0.7, metal: 0.8, gloss: 0.6 }),
     M("Gunmetal", "#3a3e46", { diffuse: 0.1, reflect: 0.7, metal: 0.85, gloss: 0.7 }), M("Aluminium", "#c8ccd0", { diffuse: 0.18, reflect: 0.7, metal: 0.6, gloss: 0.5 }), M("Black chrome", "#16181c", { diffuse: 0.04, reflect: 0.9, metal: 0.8, gloss: 1 }),
