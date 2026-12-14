@@ -402,6 +402,24 @@ export class Engine {
     r.setRenderTarget(null); r.setViewport(0, 0, this.w, this.h); r.render(this.showScene, this.cam)
     this.drawWires()
   }
+  private gridSize = 0; private gridLines: THREE.LineSegments | null = null
+  /** A grid on the ground to place things by: the size of one square, or 0 for none. */
+  setGrid(size: number) { if (size === this.gridSize) return; this.gridSize = size; this.touch(true) }
+  private placeGrid(): boolean {
+    const g = this.gridSize; if (!g || !this.world) { if (this.gridLines) this.wireScene.remove(this.gridLines); return false }
+    if (!this.gridLines) {
+      // one segment to a square's edge, so no line has to run past the camera (some graphics drivers drop a long line that does)
+      const N = 24, pos: number[] = [], col: number[] = []
+      for (let i = -N; i <= N; i++) for (let j = -N; j < N; j++) {
+        pos.push(i, 0, j, i, 0, j + 1, j, 0, i, j + 1, 0, i)
+        const along = i === 0 ? [0.5, 0.65, 1] : [0.85, 0.92, 1], across = i === 0 ? [1, 0.55, 0.5] : [0.85, 0.92, 1]
+        col.push(...along, ...along, ...across, ...across) }
+      const geo = new THREE.BufferGeometry(); geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute("color", new THREE.Float32BufferAttribute(col, 3))
+      this.gridLines = new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.6, depthTest: false }))
+    }
+    const t = this.world.cam.target, l = this.gridLines; l.scale.set(g, 1, g); l.position.set(Math.round(t[0] / g) * g, 0.002, Math.round(t[2] / g) * g)
+    if (!l.parent) this.wireScene.add(l); return true
+  }
   private drawWires() {
     const w = this.world; if (!w || w.cam.pano || this.live) return
     const all = this.showWires && this.stage < 3 && this.sample === 0 && this.moving
@@ -414,7 +432,8 @@ export class Engine {
       const mat = l.material as THREE.LineBasicMaterial; const sel = t.id === this.selected
       mat.color.set(sel ? (t.role === "cut" ? 0xff7a5c : 0xffffff) : lit ? 0xffd27a : 0x9fe8ff); mat.opacity = sel ? 0.95 : lit ? 0.7 : 0.45; l.visible = true }
     for (const [id, l] of this.wires) if (!want.has(id)) { l.visible = false; if (!w.things.some((t) => t.id === id)) { this.wireScene.remove(l); l.geometry.dispose(); (l.material as THREE.Material).dispose(); this.wires.delete(id) } }
-    if (!want.size && !this.gizmo) { this.wireScene.remove(this.gizmoGroup); return }
+    const grid = this.placeGrid()
+    if (!want.size && !this.gizmo && !grid) { this.wireScene.remove(this.gizmoGroup); return }
     this.syncWireCam(); const c = this.wireCam
     this.placeGizmo(this.gizmoView({ w: this.w, h: this.h }))
     this.r.setRenderTarget(null); this.r.render(this.wireScene, c)
