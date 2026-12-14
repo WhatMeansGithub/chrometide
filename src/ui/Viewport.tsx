@@ -12,7 +12,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { nowLevels } from "@/audio"
 import { Engine, GRID, QUALITY } from "@/engine/engine"
 import { react } from "@/sound"
-import { PLANE_KINDS, clone, MAX_THINGS, MAX_LIGHTS, newId, type Kind, type LightType, type LockKey, type Vec3, KINDS, KIND_LABEL, LIGHT_LABEL, LIGHT_TYPES, lightThing, mat, thing } from "@/engine/scene"
+import { PLANE_KINDS, clone, MATERIALS, MAX_THINGS, MAX_LIGHTS, newId, type Kind, type LightType, type LockKey, type Vec3, KINDS, KIND_LABEL, LIGHT_LABEL, LIGHT_TYPES, lightThing, mat, thing } from "@/engine/scene"
 import { notify } from "@/notice"
 import { pickCutout } from "@/io"
 import { WordBox } from "@/features/word-world"
@@ -255,6 +255,13 @@ export function Viewport() {
     const h = hitGizmo(engine.gizmoView({ w: css.w, h: css.h }), gs.gizmo, new THREE.Vector3(...(gs.gizmo === "move" ? [mid(0), mid(1), mid(2)] as [number, number, number] : main.pos)), main.rot, nx, ny)
     if ((h?.kind ?? "") + (h?.axis ?? "") !== (hot?.kind ?? "") + (hot?.axis ?? "")) setHot(h)
   }
+  /** A material swatch dropped on a thing in the picture (or on the title lettering) gives it that material. */
+  const dropMaterial = (e: React.DragEvent) => {
+    const name = e.dataTransfer.getData("application/x-chrometide-material"); if (!engine || !name) return
+    e.preventDefault(); const [nx, ny] = at(e), h = engine.pick(nx, ny), m = MATERIALS.find((x) => x.name === name); if (!m || !h) return
+    if (h.kind === "thing" && h.id) { const id = h.id; edit("material:" + name, (w) => { const t = w.things.find((x) => x.id === id); if (t) t.mat = clone(m) }); selectThing(id) }
+    else if (h.kind === "title") edit("material:" + name, (w) => { if (w.title) w.title.mat = clone(m) })
+  }
   const dbl = (e: React.MouseEvent) => { if (!engine || painting) return; const [nx, ny] = at(e), h = engine.pick(nx, ny); if (h && h.kind !== "sky") edit("focus", (w) => { w.cam.focus = Math.max(0.5, h.dist) }) }
 
   const pct = status.phase === "done" ? 1 : status.samples / Math.max(1, status.target)
@@ -262,7 +269,7 @@ export function Viewport() {
     <div ref={box} className="relative flex min-h-0 flex-1 flex-col items-center justify-center gap-3 overflow-hidden max-md:pb-2" data-testid="viewport">
       <div className="relative shadow-[0_30px_80px_-30px_rgba(0,0,0,.8)] ring-1 ring-white/10" style={{ width: css.w, height: css.h }}>
         <canvas ref={canvas} className={cn("block size-full touch-none rounded-[3px]", painting || (sculpt.tool !== "off" && sel.type === "land") ? "cursor-crosshair" : "cursor-grab active:cursor-grabbing")}
-          onPointerDown={down} onPointerMove={(e) => { move(e); hover(e) }} onPointerUp={up} onPointerCancel={up} onDoubleClick={dbl} onContextMenu={(e) => e.preventDefault()} aria-label="The world. Drag to look around." />
+          onPointerDown={down} onPointerMove={(e) => { move(e); hover(e) }} onPointerUp={up} onPointerCancel={up} onDragOver={(e) => { if (e.dataTransfer.types.includes("application/x-chrometide-material")) { e.preventDefault(); e.dataTransfer.dropEffect = "copy" } }} onDrop={dropMaterial} onDoubleClick={dbl} onContextMenu={(e) => e.preventDefault()} aria-label="The world. Drag to look around." />
         <div className="pointer-events-none absolute inset-x-0 bottom-0 h-0.5 overflow-hidden rounded-b-[3px]">
           <div className="h-full bg-white/70 transition-[width,opacity] duration-300" style={{ width: `${pct * 100}%`, opacity: status.phase === "done" ? 0 : 1 }} />
         </div>
