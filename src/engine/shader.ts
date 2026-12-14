@@ -80,6 +80,15 @@ uniform vec4 uLD[MAXL]; uniform float uRays, uComet, uGridHalf; uniform vec3 uCo
 uint rs;
 float rnd(){ rs = rs * 747796405u + 2891336453u; uint w = ((rs >> ((rs >> 28u) + 4u)) ^ rs) * 277803737u; return float((w >> 22u) ^ w) / 4294967296.; }
 vec3 rndBall(){ float z = rnd() * 2. - 1., a = rnd() * 6.2831853, r = sqrt(1. - z * z) * pow(rnd(), .3333); return vec3(r * cos(a), r * sin(a), z * pow(rnd(), .3333)); }
+// Shadow samples: instead of a fresh random point on the lamp every pass, each pixel walks a low-discrepancy sequence
+// (an additive recurrence), so its passes land spread evenly over the lamp and the soft shadow smooths out much faster.
+// gPix is a fixed random offset per pixel (the same every pass), so neighbouring pixels do not share a pattern.
+vec3 gPix;
+vec3 pixHash(vec2 p){ uvec2 q = uvec2(p) * uvec2(1973u, 9277u); uint h = q.x + q.y; vec3 o;
+  for (int i = 0; i < 3; i++) { h ^= h >> 16; h *= 0x7feb352du; h ^= h >> 15; h *= 0x846ca68bu; h ^= h >> 16; o[i] = float(h) / 4294967296.; h += 0x9e3779b9u; }
+  return o; }
+vec3 qSeq(float k){ return fract(gPix + k + float(uSample) * vec3(.8191725134, .6710436067, .5497004779)); }
+vec3 qBall(float k){ vec3 u = qSeq(k); float z = u.x * 2. - 1., a = u.y * 6.2831853; return vec3(sqrt(1. - z * z) * cos(a), sqrt(1. - z * z) * sin(a), z) * pow(u.z, .3333333); }
 
 float hash(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
 float noise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f);
@@ -472,11 +481,11 @@ vec3 trace(vec3 ro, vec3 rd){
     else {
       int ty = int(uLX[l].x + .5); vec3 Ll; float reach;
       if (ty == 2) { // parallel: from far away, all one way, like a second sun
-        Ll = -uLD[l].xyz; if (uPreview == 0 && uLX[l].y > 0.) Ll = normalize(Ll + rndBall() * uLX[l].y * .25);
+        Ll = -uLD[l].xyz; if (uPreview == 0 && uLX[l].y > 0.) Ll = normalize(Ll + qBall(float(l) * .37 + float(bounce) * .113) * uLX[l].y * .25);
         lnl = dot(lampN, Ll); lspot = 1.; reach = 600.;
       } else {
         vec3 lpos = uLP[l].xyz; // a point on the lamp, a different one each pass, so the passes add up to soft shadows
-        if (uPreview == 0) { if (ty == 3) lpos += uLA[l].xyz * (rnd() * 2. - 1.) + uLB[l].xyz * (rnd() * 2. - 1.); else if (uLX[l].y > 0.) lpos += rndBall() * uLX[l].y; }
+        if (uPreview == 0) { { vec3 q = qSeq(float(l) * .37 + float(bounce) * .113); if (ty == 3) lpos += uLA[l].xyz * (q.x * 2. - 1.) + uLB[l].xyz * (q.y * 2. - 1.); else if (uLX[l].y > 0.) lpos += qBall(float(l) * .37 + float(bounce) * .113) * uLX[l].y; } }
         vec3 Lv = lpos - p; ld2 = dot(Lv, Lv); float d = sqrt(ld2); Ll = Lv / d; lnl = dot(lampN, Ll);
         float facing = dot(-Ll, uLD[l].xyz);
         lspot = ty == 3 ? max(facing, 0.) : uLD[l].w > -1.5 ? smoothstep(uLD[l].w, uLD[l].w + uLA[l].w, facing) : 1.;
@@ -602,7 +611,7 @@ vec3 trace(vec3 ro, vec3 rd){
           n = normalize(n + m3.w * 1.6 * (vec3(n3(q + vec3(e, 0., 0.)), n3(q + vec3(0., e, 0.)), n3(q + vec3(0., 0., e))) - b0) / e * .06); }
         cloud = kind == 3 && m4.y > 0.; pS = p + n * (cloud ? .02 : .004); pT = pS + vec3(0., .01, 0.); lampN = n; wantLamps = wantLamps && !cloud && glow <= 0.;
       }
-      L = uSunDir; if (uPreview == 0 && uSunSoft > 0.) L = normalize(L + rndBall() * uSunSoft);
+      L = uSunDir; if (uPreview == 0 && uSunSoft > 0.) L = normalize(L + qBall(.71 + float(bounce) * .113) * uSunSoft);
       stage = 2; continue;
     }
     if (stage == 2) { sh = s; lamp = vec3(0.); lampSp = vec3(0.); stage = wantLamps ? 3 : ST_LIT; }
@@ -719,6 +728,7 @@ vec3 trace(vec3 ro, vec3 rd){
 
 void main(){
   vec2 fc = gl_FragCoord.xy;
+  gPix = pixHash(floor(fc));
   rs = (uint(fc.x) * 1973u + uint(fc.y) * 9277u + uint(uSample) * 26699u) | 1u; rnd();
   vec2 jit = uPreview == 1 ? vec2(.5) : vec2(rnd(), rnd());
   vec2 uv = (floor(fc) + jit - .5 * uRes) / min(uRes.x, uRes.y) * 2.;
