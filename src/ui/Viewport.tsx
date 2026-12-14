@@ -2,7 +2,7 @@
 // push the land up and down.
 import * as React from "react"
 import * as THREE from "three"
-import { Paintbrush, ImagePlus, Box, Boxes, Type, Circle, Cone, Copy, Cylinder, Dices, Diamond, Donut, Droplet, Hand, Lock, LockOpen, Mountain, Plus, Scissors, SlidersHorizontal, Sparkles, Trash2, TreeDeciduous, TreePine, Triangle, ArrowDownToLine, Disc, X, Lightbulb, Flashlight, SunDim, RectangleHorizontal, Move3d, Rotate3d, Scale3d, MousePointer2, Layers } from "lucide-react"
+import { Paintbrush, ImagePlus, Box, Boxes, Type, Circle, Cone, Copy, Cylinder, Dices, Diamond, Donut, Droplet, Hand, Lock, LockOpen, Mountain, Plus, Scissors, SlidersHorizontal, Sparkles, Trash2, TreeDeciduous, TreePine, Triangle, ArrowDownToLine, Disc, X, Lightbulb, Flashlight, SunDim, RectangleHorizontal, PencilRuler, Move3d, Rotate3d, Scale3d, MousePointer2, Layers } from "lucide-react"
 
 import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
@@ -113,6 +113,8 @@ export function Viewport() {
   const pickKey = useApp((s) => selectedIds(s).join())
   React.useEffect(() => { engine?.setSelected(sel.type === "thing" ? sel.id : null, pickKey ? pickKey.split(",") : []); engine?.touch(true) }, [sel, pickKey]) // every picked thing is outlined; the main one in white, the rest in gold
   React.useEffect(() => { engine?.setWires(wires) }, [wires])
+  const draft = useApp((s) => s.draft)
+  React.useEffect(() => { engine?.setDraft(draft) }, [draft, status.phase])
   const phase = useApp((s) => s.phase)
   React.useEffect(() => { if (engine) { engine.livePhase = phase; engine.touch() } }, [phase])
   React.useEffect(() => { if (engine) { engine.mode = mask; engine.touch() } }, [mask])
@@ -321,6 +323,9 @@ export function Viewport() {
               className="glass-primary grid size-10 place-items-center rounded-lg text-primary-foreground transition-transform outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background active:scale-90">
               <Dices key={rolls} className="size-5 animate-[tumble_.5s_cubic-bezier(.3,1.5,.5,1)]" />
             </button>
+          </Tip>
+          <Tip label={draft ? "Draft mode: the picture stays a quick outline view so placing things is not interrupted. Tap to render fully again." : "Draft mode: stop the full render restarting while you place things"}>
+            <Button variant={draft ? "glass" : "ghost"} size="sm" className="h-8" aria-pressed={draft} data-testid="draft-toggle" onClick={() => patch({ draft: !draft })}><PencilRuler /> {draft ? "Draft" : "Draft off"}</Button>
           </Tip>
           <Popover>
             <PopoverTrigger render={<Button title="Choose what the dice leave alone" variant="ghost" size="sm" className="h-8" data-testid="dock-keep" />}>{locks.length ? <Lock /> : <LockOpen />} {locks.length ? `${locks.length} kept` : "Keep"}</PopoverTrigger>
