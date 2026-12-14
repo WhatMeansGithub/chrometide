@@ -4,7 +4,7 @@ import * as React from "react"
 import type { Engine, Status } from "./engine/engine"
 import { type DesignOpts, designOpts } from "./design/opts"
 import { at, keyAt, newAnim, newPath, pose } from "./engine/anim"
-import { type Land, type LockKey, LANDS, MAX_TERRAINS, landFrom, type Thing, type World, type FlyPath, MAX_PATH_POINTS, MAX_THINGS, STARTERS, clone, decodeWorld, encodeWorld, newId, readCode, roll, usesCutout } from "./engine/scene"
+import { type Land, type LockKey, LANDS, MAX_TERRAINS, landFrom, type Thing, type World, type FlyPath, MAX_PATH_POINTS, MAX_THINGS, STARTERS, clone, decodeWorld, encodeWorld, newId, readCode, landscape, roll, usesCutout } from "./engine/scene"
 import type { GizmoMode } from "./engine/gizmo"
 import { keep, recall } from "./lib/keep"
 import { notify } from "./notice"
@@ -23,7 +23,7 @@ export interface State {
   /** how dragging the picture moves the camera */
   camMode: CamMode
   quality: number; status: Status; saved: Saved[]; sculpt: { tool: "off" | "raise" | "lower" | "smooth" | "erode"; size: number }
-  wires: boolean; draft: boolean; grid: { show: boolean; snap: boolean; size: number; turn: number }; mask: number; dialog: null | "cover" | "loop" | "find" | "gallery"; rolls: number
+  wires: boolean; draft: boolean; grid: { show: boolean; snap: boolean; size: number; turn: number }; mask: number; dialog: null | "cover" | "loop" | "find" | "gallery" | "render"; rolls: number
   playhead: number; playing: boolean; timeline: boolean; phase: number | null
   /** drawing a flight path: clicks in the picture add points. pathSel is the point picked (-1 for none) */
   pathEdit: boolean; pathSel: number
@@ -175,6 +175,11 @@ export function toggleLock(k: LockKey) { patch({ locks: state.locks.includes(k) 
 export function rollDice(only?: LockKey) {
   const w = roll(state.world, new Set(state.locks), only); lastAt = 0
   state = { ...state, world: w, ...stepped("Rolled the dice"), rolls: state.rolls + 1, sel: state.sel.type === "thing" ? { type: "sky" } : state.sel }; emit(); tap("dice")
+}
+/** Throw a whole landscape: terrain, sky, sea, strange objects and a camera. Kept parts stay. */
+export function rollLandscape() {
+  const w = landscape(state.world, new Set(state.locks)); lastAt = 0
+  state = { ...state, world: w, past: [...state.past.slice(-80), state.world], future: [], rolls: state.rolls + 1, sel: state.sel.type === "thing" ? { type: "sky" } : state.sel }; emit(); tap("landscape")
 }
 
 // ---------- links and the shelf of saved worlds ----------

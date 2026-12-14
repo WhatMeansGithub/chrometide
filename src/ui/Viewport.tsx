@@ -20,7 +20,7 @@ import { pickCutout } from "@/io"
 import { WordBox } from "@/features/word-world"
 import { SHAPE_BY_ID, SHAPES } from "@/engine/shapes"
 import { useIsMobile } from "@/hooks/use-mobile"
-import { addPathPoint, movePathPoint, addTerrain, selectedTerrainId, editTerrain, addThing, duplicateThing, edit, editThing, engine, get, moveThings, patch, removeThing, rollDice, selectedIds, selectedThing, selectThing, setEngine, shareLink, toggleLock, undo, useApp } from "@/store"
+import { addPathPoint, movePathPoint, addTerrain, selectedTerrainId, editTerrain, addThing, duplicateThing, edit, editThing, engine, get, moveThings, patch, removeThing, rollDice, rollLandscape, selectedIds, selectedThing, selectThing, setEngine, shareLink, toggleLock, undo, useApp } from "@/store"
 import { type GizmoDrag, type GizmoMode, type Handle, beginDrag, dragTo, hitGizmo } from "@/engine/gizmo"
 
 import { fly, onRim, orbit, swing, trackball } from "@/camera"
@@ -384,6 +384,9 @@ export function Viewport() {
               <p className="pt-1 text-[11.5px] text-muted-foreground">Snapping applies when you drag a thing or use its move and turn handles.</p>
             </PopoverContent>
           </Popover>
+          <Tip label="Random landscape: new land, sky, sea and strange things">
+            <Button variant="ghost" size="sm" className="h-8" onClick={() => { rollLandscape(); seenWelcome() }} aria-label="Random landscape" data-testid="landscape"><Mountain /> <span className="hidden sm:inline">Landscape</span></Button>
+          </Tip>
           <Popover>
             <PopoverTrigger render={<Button title="Choose what the dice leave alone" variant="ghost" size="sm" className="h-8" data-testid="dock-keep" />}>{locks.length ? <Lock /> : <LockOpen />} {locks.length ? `${locks.length} kept` : "Keep"}</PopoverTrigger>
             <PopoverContent side="top" align="end" className="w-[min(16rem,calc(100vw-1rem))] p-2">
