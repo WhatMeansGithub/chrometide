@@ -177,3 +177,14 @@ with or endorsed by Daz 3D and uses none of its code, artwork, presets or files.
 are in [NOTICE.md](NOTICE.md).
 
 MIT licensed.
+
+## Desktop app (Mac, Windows, Linux)
+
+ChromeTide also runs as a desktop app via Electron, which bundles the same Chromium engine on every OS so WebGL2 and WebCodecs (video export) behave identically.
+
+```
+npm run desktop        # build and launch
+npm run desktop:dist   # package installers into release/
+```
+
+CI (`Desktop builds`) produces .dmg/.zip, .exe and .AppImage/.deb artifacts. They are unsigned: macOS Gatekeeper (right-click > Open) and Windows SmartScreen (More info > Run anyway) will warn on first launch. Saves open a native Save As dialog.

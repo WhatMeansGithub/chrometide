@@ -9,7 +9,9 @@
     "typecheck": "tsc -b",
     "preview": "vite preview",
     "test": "npm run build && node tools/app-test.mjs && node tools/parity-test.mjs && node tools/type-test.mjs && node tools/sound-test.mjs && node tools/path-test.mjs",
-    "sheets": "node tools/engine-shot.mjs worlds && node tools/engine-shot.mjs skies && node tools/design-sheet.mjs"
+    "sheets": "node tools/engine-shot.mjs worlds && node tools/engine-shot.mjs skies && node tools/design-sheet.mjs",
+    "desktop": "npm run build && electron .",
+    "desktop:dist": "npm run build && electron-builder"
   },
   "dependencies": {
     "@base-ui/react": "^1.8.0",
@@ -43,6 +45,8 @@
     "@types/react-dom": "^19",
     "@types/three": "^0.187.0",
     "@vitejs/plugin-react": "^6",
+    "electron": "^45.7.0",
+    "electron-builder": "^26.18.0",
     "playwright-core": "^1.65.1",
     "typescript": "~6",
     "vite": "^8"
@@ -59,5 +63,48 @@
     "audio-visualizer",
     "creative-tools",
     "mcp"
-  ]
+  ],
+  "main": "electron/main.cjs",
+  "author": {
+    "name": "ChromeTide",
+    "email": "75284094+WhatMeansGithub@users.noreply.github.com"
+  },
+  "homepage": "https://github.com/whatmeansgithub/chrometide",
+  "build": {
+    "appId": "com.chrometide.app",
+    "productName": "ChromeTide",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist/**",
+      "electron/**",
+      "package.json"
+    ],
+    "mac": {
+      "category": "public.app-category.graphics-design",
+      "target": [
+        "dmg",
+        "zip"
+      ],
+      "identity": null
+    },
+    "win": {
+      "target": [
+        "nsis",
+        "portable"
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true
+    },
+    "linux": {
+      "target": [
+        "AppImage",
+        "deb"
+      ],
+      "category": "Graphics"
+    }
+  }
 }
