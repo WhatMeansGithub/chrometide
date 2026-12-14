@@ -6,7 +6,7 @@ import * as THREE from "three"
 import { LH, LW, glyphLayer, titleField } from "./lettering"
 import { type Land, type Camera, MAX_TERRAINS, type Material, type Thing, type World, FALLOFFS, KINDS, LIGHT_TYPES, ROLES, SEA_KINDS, TEXTURES, lightSpec } from "./scene"
 import { AXIS_COLOR, HOT_COLOR, RING_STEPS, type GizmoMode, gizmoUnit, handleAxes, handleKey, ringPoints, type Handle, type View } from "./gizmo"
-import { DISPLAY_FRAG, MAT_COLS, MAXL, MAXO, TRACE_FRAG, VERT } from "./shader"
+import { DISPLAY_FRAG, MAT_COLS, MAXL, MAXO, OBJ_ROWS, TRACE_FRAG, VERT } from "./shader"
 import { SHAPES, SHAPE_BY_ID } from "./shapes"
 
 export type Phase = "moving" | "blocks" | "refining" | "done"
@@ -73,6 +73,7 @@ export class Engine {
   private traceScene = new THREE.Scene(); private showScene = new THREE.Scene(); private cam = new THREE.Camera()
   private traceMat!: THREE.RawShaderMaterial; private showMat!: THREE.RawShaderMaterial
   private low!: THREE.WebGLRenderTarget; private acc!: THREE.WebGLRenderTarget; private pickRT: THREE.WebGLRenderTarget | null = null
+  private objTex!: THREE.DataTexture; private objData = new Float32Array(MAXO * OBJ_ROWS * 4)
   private matTex!: THREE.DataTexture; private matData = new Float32Array(MAT_COLS * (MAXO + 1) * 4)
   private letterTex: THREE.DataTexture | null = null; private letterKey = ""
   private sculptTex!: THREE.DataArrayTexture; private sculptKeys: (string | undefined)[] = []
@@ -122,7 +123,12 @@ export class Engine {
       sand: new THREE.Vector3(), grass: new THREE.Vector3(), rock: new THREE.Vector3(),
     })) }
     this.u.uTitlePose = { value: new THREE.Vector4() }
-    for (const n of ["uOP", "uOS", "uR0", "uR1", "uR2"]) this.u[n] = { value: Array.from({ length: MAXO }, () => new THREE.Vector4()) }
+    // each thing's numbers live in a texture (column = thing, row = which of uOP uOS uR0 uR1 uR2), not in uniforms, so the
+    // number of things is not held down by how many uniforms a graphics card has; these rows write into it like vectors
+    this.objTex = new THREE.DataTexture(this.objData, MAXO, OBJ_ROWS, THREE.RGBAFormat, THREE.FloatType); this.objTex.needsUpdate = true
+    this.u.uObj = { value: this.objTex }
+    const objRow = (row: number) => Array.from({ length: MAXO }, (_, i) => ({ set: (x: number, y: number, z: number, w: number) => { this.objData.set([x, y, z, w], (row * MAXO + i) * 4) } }))
+    ;["uOP", "uOS", "uR0", "uR1", "uR2"].forEach((n, row) => { this.u[n] = { value: objRow(row) } })
     const v4s = () => Array.from({ length: MAXL }, () => new THREE.Vector4())
     this.u.uLP = { value: v4s() }; this.u.uLC = { value: Array.from({ length: MAXL }, () => new THREE.Vector3()) }; this.u.uLD = { value: Array.from({ length: MAXL }, () => new THREE.Vector4(0, -1, 0, -2)) }
     this.u.uLX = { value: v4s() }; this.u.uLA = { value: v4s() }; this.u.uLB = { value: v4s() }
@@ -305,7 +311,7 @@ export class Engine {
       e.set(THREE.MathUtils.degToRad(o.rot[1]), THREE.MathUtils.degToRad(o.rot[0] + Math.round(o.spin ?? 0) * phase * 360), THREE.MathUtils.degToRad(o.rot[2]), "YXZ"); m4.makeRotationFromEuler(e)
       const el = m4.elements // columns of the rotation = rows of its inverse
       const bent = o.kind === "text" && o.text && (o.text.bend || o.text.arch)
-      const bound = Math.hypot(sz[0], sz[1], sz[2]) * (o.kind === "blob" ? 1.6 : bent ? 1.9 : 1.02) + (o.kind === "blob" ? 0.5 : 0)
+      const bound = o.kind === "plane" ? 1e5 : Math.hypot(sz[0], sz[1], sz[2]) * (o.kind === "blob" ? 1.6 : bent ? 1.9 : 1.02) + (o.kind === "blob" ? 0.5 : 0)
       u.uR0.value[i].set(el[0], el[1], el[2], Math.max(0, ROLES.indexOf(o.role))); u.uR1.value[i].set(el[4], el[5], el[6], Math.min(3, Math.max(0, Math.round(o.group || 0)))); u.uR2.value[i].set(el[8], el[9], el[10], bound)
       this.putMat(i, o.mat)
       if (o.kind === "text") { const t = o.text ?? { str: o.name, font: "sans", style: "solid", edge: "round", bevel: 0.03, stroke: 0.035, bend: 0, arch: 0 }, g = this.glyphFor(t.str || " ", t.font), hgt = sz[1] * 2
@@ -344,7 +350,7 @@ export class Engine {
       u.uLetters.value = this.letterTex; u.uTitleBox.value.set(hw, hh, num(ti.depth, 0.5, 0.05, 6)); u.uTitlePose.value.set(num(ti.x, 0), hh + num(ti.lift, 0.8, -5, 60), num(ti.z, 0), num(ti.yaw, 0))
       this.putMat(MAXO, ti.mat)
     } else u.uTitleBox.value.set(0, 0, 0)
-    this.matTex.needsUpdate = true
+    this.objTex.needsUpdate = true; this.matTex.needsUpdate = true
     u.uRes.value.set(vw, vh); this.showMat.uniforms.uBloom.value = num(w.bloom, 0, 0, 1.5)
   }
   /** The world's picture (for materials) and imported shape, loaded into textures when they change. */

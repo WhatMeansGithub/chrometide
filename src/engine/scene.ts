@@ -6,14 +6,14 @@ import { SHAPE_BY_ID, SHAPES } from "./shapes"
 
 export type Vec3 = [number, number, number]
 
-const BUILT_IN_KINDS = ["sphere", "box", "pyramid", "cylinder", "cone", "torus", "disc", "stone", "blob", "tree", "pine", "crag", "model", "text"] as const
+const BUILT_IN_KINDS = ["sphere", "box", "pyramid", "cylinder", "cone", "torus", "disc", "stone", "blob", "tree", "pine", "crag", "model", "text", "plane"] as const
 // the shapes in src/engine/shapes come after the built-in kinds, so the built-in numbers never move
 export type Kind = (typeof BUILT_IN_KINDS)[number] | (string & {})
 // "light" is not drawn as a shape: it is a lamp the ray tracer lights the world with (see Light below)
 export const KINDS: readonly Kind[] = [...BUILT_IN_KINDS, ...SHAPES.map((s) => s.id), "cutout", "light"]
 export const KIND_LABEL: Record<Kind, string> = {
   cutout: "PNG cutout", light: "Light", sphere: "Sphere", box: "Box", pyramid: "Pyramid", cylinder: "Cylinder", cone: "Cone", torus: "Ring",
-  disc: "Disc", stone: "Stone", blob: "Blob", tree: "Tree", pine: "Pine", crag: "Floating rock", model: "Imported model", text: "Lettering",
+  plane: "Plane", disc: "Disc", stone: "Stone", blob: "Blob", tree: "Tree", pine: "Pine", crag: "Floating rock", model: "Imported model", text: "Lettering",
   ...Object.fromEntries(SHAPES.map((s) => [s.id, s.label])),
 }
 export const ROLES = ["solid", "cut", "keep"] as const
@@ -167,6 +167,9 @@ export const MATERIALS: Material[] = [
   M("Lamp", "#ffe2a8", { diffuse: 0.2, reflect: 0, glow: 2.2, shine: 0 }),
   M("Neon", "#ff3fa0", { diffuse: 0.2, reflect: 0, glow: 1.6, shine: 0 }),
   M("Clay", "#c9b8a4", { reflect: 0, shine: 0.1, gloss: 0.2 }),
+  M("Meadow", "#5d9a45", { color2: "#2f5a28", texture: "clouded", texScale: 0.5, reflect: 0, shine: 0.05, gloss: 0.2, bump: 0.5 }),
+  M("Water plane", "#06307a", { color2: "#2f86d0", texture: "clouded", texScale: 0.6, reflect: 0.3, shine: 1, gloss: 0.85, bump: 0.35 }),
+  M("Cloud layer", "#ffffff", { diffuse: 1, reflect: 0, shine: 0, cloud: 0.9 }),
   M("Leaf", "#3f7a36", { color2: "#1f4a22", texture: "clouded", texScale: 3, reflect: 0, shine: 0.15, gloss: 0.3, bump: 0.6 }),
 ]
 export const mat = (name: string): Material => ({ ...(MATERIALS.find((m) => m.name === name) ?? MATERIALS[0]) })
@@ -470,7 +473,13 @@ export async function decodeWorld(code: string): Promise<World | null> { return 
 // ---------- keeping a world inside what the app can draw ----------
 // Links and files come from anywhere: only known fields of known types are kept, numbers are
 // finite and in range, text is short, and pictures and fonts must be data held in the world itself.
-export const MAX_THINGS = 20 // as many as the ray tracer draws (MAXO in shader.ts)
+/** Planes run on for ever: ground, water and cloud, each at any height (Bryce's ground, water and cloud planes). The size is the pattern's tile (x, z) and the layer's half-thickness (y). */
+export const PLANE_KINDS = [
+  { id: "ground", label: "Ground plane", material: "Meadow", size: [6, 0.05, 6], y: 0 },
+  { id: "water", label: "Water plane", material: "Water plane", size: [6, 0.05, 6], y: 0.3 },
+  { id: "cloud", label: "Cloud plane", material: "Cloud layer", size: [10, 1.4, 10], y: 12 },
+] as const
+export const MAX_THINGS = 64 // as many as the ray tracer draws (MAXO in shader.ts)
 const MAX_CODE = 4_000_000, MAX_JSON = 12_000_000
 const HEX = /^#[0-9a-f]{6}$/i
 const obj = (x: unknown): Record<string, any> => (x && typeof x === "object" && !Array.isArray(x) ? (x as Record<string, any>) : {})

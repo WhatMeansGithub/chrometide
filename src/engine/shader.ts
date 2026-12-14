@@ -5,7 +5,8 @@
 import { KINDS, MAX_TERRAINS } from "./scene"
 import { shapeBranches, shapeFunctions } from "./shapes"
 
-export const MAXO = 20 // things per world
+export const MAXO = 64 // things per world (their numbers sit in a texture, so this is not limited by uniform space)
+export const OBJ_ROWS = 5 // rows of that texture: position, size, and the three rows of the turn
 export const MAXL = 8 // lamps: lights and glowing things together (MAX_LIGHTS in scene.ts)
 export const MAT_COLS = 8 // texels of material per thing (row MAXO is the lettering)
 
@@ -61,7 +62,12 @@ struct Terrain { vec4 centerRadius, shape, carve, snow, channel, flags; vec3 san
 uniform Terrain uTerrains[${MAX_TERRAINS}]; uniform int uTerrainCount;
 uniform highp sampler2DArray uSculpt; uniform vec2 uGridCenter;
 Terrain land;
-uniform int uNObj; uniform vec4 uOP[MAXO], uOS[MAXO], uR0[MAXO], uR1[MAXO], uR2[MAXO];
+uniform int uNObj; uniform sampler2D uObj; // column i, rows 0..4: uOP uOS uR0 uR1 uR2 of thing i
+vec4 OP(int i){ return texelFetch(uObj, ivec2(i, 0), 0); }
+vec4 OS(int i){ return texelFetch(uObj, ivec2(i, 1), 0); }
+vec4 R0(int i){ return texelFetch(uObj, ivec2(i, 2), 0); }
+vec4 R1(int i){ return texelFetch(uObj, ivec2(i, 3), 0); }
+vec4 R2(int i){ return texelFetch(uObj, ivec2(i, 4), 0); }
 uniform sampler2D uMat;
 // lamps: uLP position and body radius; uLC colour times power; uLD the way it points, and the cosine of half its beam
 // (-2 for all around); uLX kind (0 radial, 1 spot, 2 parallel, 3 area), soft-shadow size, falloff (0 none, 1 linear,
@@ -152,13 +158,14 @@ float marchLand(vec3 ro, vec3 rd, float tmax, int mode, out int piece){
 }
 
 // ---------- things: signed distances, so shapes can be cut out of each other and melted together ----------
-vec3 toLocal(int i, vec3 p){ vec3 q = p - uOP[i].xyz; return vec3(dot(uR0[i].xyz, q), dot(uR1[i].xyz, q), dot(uR2[i].xyz, q)); }
+vec3 toLocal(int i, vec3 p){ vec3 q = p - OP(i).xyz; return vec3(dot(R0(i).xyz, q), dot(R1(i).xyz, q), dot(R2(i).xyz, q)); }
 float capped(vec2 w){ return min(max(w.x, w.y), 0.) + length(max(w, 0.)); }
 // shapes from src/engine/shapes, each a distance function of the shape in a -1 to 1 box
 ${shapeFunctions()}
 float sdThing(int i, vec3 p){
-  vec3 q = toLocal(i, p); vec3 s = uOS[i].xyz; int k = int(uOP[i].w + .5); float r = uOS[i].w;
+  vec3 q = toLocal(i, p); vec3 s = OS(i).xyz; int k = int(OP(i).w + .5); float r = OS(i).w;
   float m = min(s.x, min(s.y, s.z));
+  if (k == ${KINDS.indexOf("plane")}) return abs(q.y) - s.y; // a plane: a layer with no edge, s.y thick either side
   if (k == 0 || k == 8) {
     if (s.x == s.y && s.y == s.z) return length(q) - s.x;
     float k0 = length(q / s), k1 = length(q / (s * s)); return k0 < 1e-4 ? -m : k0 * (k0 - 1.) / k1; }
@@ -206,15 +213,17 @@ float sdThing(int i, vec3 p){
   return d * m;
 }
 float smin(float a, float b, float k){ float h = clamp(.5 + .5 * (b - a) / k, 0., 1.); return mix(b, a, h) - k * h * (1. - h); }
-int gMask;
+ivec2 gMask; // which things the ray comes near: bit i of x for i < 32, of y for the rest
+bool inMask(ivec2 m, int i){ return (((i < 32 ? m.x >> i : m.y >> (i - 32))) & 1) != 0; }
+ivec2 addMask(ivec2 m, int i){ if (i < 32) m.x |= 1 << i; else m.y |= 1 << (i - 32); return m; }
 float map(vec3 p, out int id){
   float dp[MAXG]; float dn[MAXG]; float dk[MAXG]; float db[MAXG]; int ip[MAXG]; int ic[MAXG]; int ik[MAXG]; int ib[MAXG]; float bn[MAXG];
   for (int g = ZERO; g < MAXG; g++) { dp[g] = 1e9; dn[g] = 1e9; dk[g] = -1e9; db[g] = 1e9; bn[g] = 1e9; ip[g] = 0; ic[g] = 0; ik[g] = 0; ib[g] = 0; }
-  for (int i = ZERO; i < MAXO; i++) { if (i >= uNObj) break; if (((gMask >> i) & 1) == 0) continue;
-    float d = sdThing(i, p); int g = int(uR1[i].w + .5); int role = int(uR0[i].w + .5);
+  for (int i = ZERO; i < MAXO; i++) { if (i >= uNObj) break; if (!inMask(gMask, i)) continue;
+    float d = sdThing(i, p); int g = int(R1(i).w + .5); int role = int(R0(i).w + .5);
     if (role == 1) { if (d < dn[g]) { dn[g] = d; ic[g] = i; } }
     else if (role == 2) { if (d > dk[g]) { dk[g] = d; ik[g] = i; } }
-    else if (int(uOP[i].w + .5) == 8) { db[g] = smin(db[g], d, .9); if (d < bn[g]) { bn[g] = d; ib[g] = i; } }
+    else if (int(OP(i).w + .5) == 8) { db[g] = smin(db[g], d, .9); if (d < bn[g]) { bn[g] = d; ib[g] = i; } }
     else if (d < dp[g]) { dp[g] = d; ip[g] = i; }
   }
   float res = 1e9; id = 0;
@@ -238,7 +247,7 @@ float map(vec3 p, out int id){
 #ifdef PNG_CUTOUT
 uniform sampler2D uCutout;
 #define CUTOUT_KIND ${KINDS.indexOf("cutout")}
-vec2 cutoutUV(int i, vec3 local){ return .5 + local.xy / (2. * uOS[i].xy) * vec2(1., -1.); }
+vec2 cutoutUV(int i, vec3 local){ return .5 + local.xy / (2. * OS(i).xy) * vec2(1., -1.); }
 #endif
 vec3 gNormal;
 vec3 gCloudAlb, gCloudAmb, gCloudAt, gCloudAcc; float gCloudDen, gCloudSoft, gCloudStep, gCloudSun, gCloudTr;
@@ -249,14 +258,14 @@ float marchThings(vec3 ro, vec3 rd, float tmax, int what, bool wantN, out int id
   int card = -1; float cardT = tmax; vec3 cardN = vec3(0.);
 #endif
   if (what == 0) {
-    int mask = 0; float t0 = 1e9; t1 = -1.;
+    ivec2 mask = ivec2(0); float t0 = 1e9; t1 = -1.;
     for (int i = ZERO; i < MAXO; i++) { if (i >= uNObj) break;
 #ifdef PNG_CUTOUT
       // Intersect the double-sided image exactly once along this ray. It never enters the solid distance field.
-      if (int(uOP[i].w + .5) == CUTOUT_KIND) {
-        vec3 axis = uR2[i].xyz; float facing = dot(axis, rd);
+      if (int(OP(i).w + .5) == CUTOUT_KIND) {
+        vec3 axis = R2(i).xyz; float facing = dot(axis, rd);
         if (abs(facing) < 1e-6) continue;
-        float at = dot(uOP[i].xyz - ro, axis) / facing;
+        float at = dot(OP(i).xyz - ro, axis) / facing;
         if (at <= .001 || at >= cardT) continue;
         vec2 uv = cutoutUV(i, toLocal(i, ro + rd * at));
         if (any(lessThan(uv, vec2(0.))) || any(greaterThan(uv, vec2(1.)))) continue;
@@ -266,11 +275,11 @@ float marchThings(vec3 ro, vec3 rd, float tmax, int what, bool wantN, out int id
         continue;
       }
 #endif
-      int role = int(uR0[i].w + .5);
-      if (role == 2) { mask |= 1 << i; continue; }
-      vec3 oc = ro - uOP[i].xyz; float R = uR2[i].w; float b = dot(oc, rd), c = dot(oc, oc) - R * R, h = b * b - c;
+      int role = int(R0(i).w + .5);
+      if (role == 2) { mask = addMask(mask, i); continue; }
+      vec3 oc = ro - OP(i).xyz; float R = R2(i).w; float b = dot(oc, rd), c = dot(oc, oc) - R * R, h = b * b - c;
       if (h < 0.) continue; h = sqrt(h); float tb = -b + h; if (tb < 0.) continue;
-      mask |= 1 << i; if (role == 0) { t0 = min(t0, max(-b - h, 0.)); t1 = max(t1, tb); }
+      mask = addMask(mask, i); if (role == 0) { t0 = min(t0, max(-b - h, 0.)); t1 = max(t1, tb); }
     }
 #ifdef PNG_CUTOUT
     if (card >= 0) {
@@ -341,7 +350,7 @@ float hitLetters(vec3 ro, vec3 rd, float limit, out vec3 normal){
 float shadowOf(float t, int id){
   if (t <= 0.) return 1.;
 #ifdef PNG_CUTOUT
-  if (int(uOP[id].w + .5) == CUTOUT_KIND) return 0.;
+  if (int(OP(id).w + .5) == CUTOUT_KIND) return 0.;
 #endif
   vec4 m3 = texelFetch(uMat, ivec2(3, id), 0); vec4 m4 = texelFetch(uMat, ivec2(4, id), 0); return m4.x > 0. ? 1. : m4.y > 0. ? 1. - .6 * m4.y : m3.y * .7;
 }
@@ -427,7 +436,7 @@ vec3 trace(vec3 ro, vec3 rd){
   vec3 col = vec3(0.), thr = vec3(1.);
   float sunOn = 1.;
   vec3 skyDir[7]; vec3 skyW[7]; float skySun[7]; float skyK[7]; int nSky = 0; // looks at the sky that are owed
-  int stage = 0, bounce = 0, primMask = 0; bool inside = false, ended = false;
+  int stage = 0, bounce = 0; ivec2 primMask = ivec2(0); bool inside = false, ended = false;
   // the surface the ray met, kept for the stages after
   int kind = 0, id = -1; float t = 0.; vec3 p = vec3(0.), n = vec3(0., 1., 0.);
   vec3 alb = vec3(0.), lp = vec3(0.), pS = vec3(0.), pT = vec3(0.), lampN = vec3(0., 1., 0.), amb = vec3(0.), lamp = vec3(0.), L = uSunDir;
@@ -512,7 +521,7 @@ vec3 trace(vec3 ro, vec3 rd){
       col += thr * (1. - T) * fogCol(); thr *= T;
       groundFog(col, thr, ro, rd, t);
 #ifdef PNG_CUTOUT
-      if (kind == 3 && int(uOP[id].w + .5) == CUTOUT_KIND) {
+      if (kind == 3 && int(OP(id).w + .5) == CUTOUT_KIND) {
         vec3 rgb = textureLod(uCutout, cutoutUV(id, toLocal(id, p)), 0.).rgb;
         col += thr * pow(rgb, vec3(2.2)); ended = true; break;
       }
@@ -561,14 +570,14 @@ vec3 trace(vec3 ro, vec3 rd){
         m4 = texelFetch(uMat, ivec2(4, id), 0); glow = m4.x;
         lp = kind == 3 ? toLocal(id, p) : rotY(p - uTitlePose.xyz, -uTitlePose.w);
         int tex = int(m0.w + .5);
-        if (tex == 8) { vec3 u = kind == 3 ? lp / uOS[id].xyz : lp / uTitleBox; int k = kind == 3 ? int(uOP[id].w + .5) : 1;
+        if (tex == 8) { vec3 u = kind == 3 ? lp / OS(id).xyz : lp / uTitleBox; int k = kind == 3 ? int(OP(id).w + .5) : 1;
           vec2 uv = (k == 1 || k == 2 || k == 6 || k == 13) ? u.xy * .5 + .5 : vec2(atan(u.x, u.z) / 6.2831853 + .5, u.y * .5 + .5);
           alb = pow(texture(uPic, fract(uv * m1.w)).rgb, vec3(2.2)) * m0.rgb * 1.6; }
         // its pattern (unless it shows a picture), then the second laid over it if it has one: both through one call
         for (int lay = (tex == 8 ? 1 : ZERO); lay < (m4.w > 0. ? 2 : 1); lay++) {
           vec3 c = pattern(lay == 0 ? tex : int(m4.z + .5), lay == 0 ? lp * m1.w : lp * m1.w * 2.3 + 5., lay == 0 ? m0.rgb : alb, lay == 0 ? m1.rgb : texelFetch(uMat, ivec2(5, id), 0).rgb);
           alb = lay == 0 ? c : mix(alb, c, m4.w); }
-        if (kind == 3) { int k = int(uOP[id].w + .5); vec3 u = lp / uOS[id].xyz;
+        if (kind == 3) { int k = int(OP(id).w + .5); vec3 u = lp / OS(id).xyz;
           if (k == 9 && u.y < -.12 && length(u.xz) < .16) alb = vec3(.13, .07, .035);
           if (k == 10 && u.y < -.42 && length(u.xz) < .12) alb = vec3(.11, .06, .03); }
         if (m3.w > 0.) { vec3 q = lp * m1.w * 6.; float e = .02; float b0 = n3(q);
@@ -645,8 +654,8 @@ vec3 trace(vec3 ro, vec3 rd){
     } else {
       gloss = m3.x; float clear = kind == 3 ? m3.y : 0.;
       if (cloud) { // a thing made of cloud: walk through it, gathering light (the next step's march)
-        vec3 sz = uOS[id].xyz; float span = max(sz.x, max(sz.y, sz.z));
-        gCloudStep = span * 2.2 / 22.; gCloudSoft = min(sz.x, min(sz.y, sz.z)) * .45; gCloudDen = m4.y; gCloudAlb = alb; gCloudAmb = amb; gCloudSun = sh; gCloudAt = uOP[id].xyz;
+        vec3 sz = OS(id).xyz; if (int(OP(id).w + .5) == ${KINDS.indexOf("plane")}) sz = vec3(sz.y); float span = max(sz.x, max(sz.y, sz.z));
+        gCloudStep = span * 2.2 / 22.; gCloudSoft = min(sz.x, min(sz.y, sz.z)) * .45; gCloudDen = m4.y; gCloudAlb = alb; gCloudAmb = amb; gCloudSun = sh; gCloudAt = OP(id).xyz;
         gCloudAcc = vec3(0.); gCloudTr = 1.;
         cloudPin = p + rd * .01; cloudT0 = gCloudStep * (uPreview == 1 ? .5 : rnd());
         stage = ST_CLOUD; continue; }
