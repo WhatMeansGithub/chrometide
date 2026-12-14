@@ -4,7 +4,7 @@ import * as React from "react"
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar"
 import { TooltipProvider } from "@/components/ui/tooltip"
 import { cn } from "@/lib/utils"
-import { duplicateThing, edit, get, loadFromHash, moveThings, patch, redo, removeThings, rollDice, selectAllThings, selectedIds, undo, useApp } from "@/store"
+import { duplicateThing, edit, get, loadFromHash, moveThings, patch, redo, removePathPoint, removeThings, rollDice, selectAllThings, selectedIds, undo, useApp } from "@/store"
 
 import { FEATURES, preloadFeatures } from "./features"
 import { AppSidebar } from "./ui/AppSidebar"
@@ -49,6 +49,7 @@ export function App() {
       if (e.key === "/") { e.preventDefault(); patch({ dialog: "find" }) }
       else if (e.key === " ") { e.preventDefault(); rollDice() }
       else if (mod && e.key.toLowerCase() === "a") { e.preventDefault(); selectAllThings() }
+      else if (s.pathEdit && s.world.anim?.path) { if (e.key === "Escape") patch({ pathEdit: false, pathSel: -1 }); else if ((e.key === "Delete" || e.key === "Backspace") && s.pathSel >= 0 && s.world.anim.path.pts.length > 1) { e.preventDefault(); removePathPoint(s.pathSel) } }
       else if (s.sel.type === "thing") { const id = s.sel.id, ids = selectedIds(s)
         if (e.key === "Delete" || e.key === "Backspace") { e.preventDefault(); removeThings(ids) }
         else if (mod && e.key.toLowerCase() === "d") { e.preventDefault(); ids.forEach(duplicateThing) }
