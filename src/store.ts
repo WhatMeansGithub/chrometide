@@ -87,6 +87,11 @@ export function travel(n: number, label = n > 0 ? "undo" : "redo") {
   const all = [...state.past, state.world, ...state.future], names = [...state.pastNames, state.nowName, ...state.futureNames], now = state.past.length - back
   state = { ...state, world: all[now], past: all.slice(0, now), future: all.slice(now + 1), pastNames: names.slice(0, now), nowName: names[now], futureNames: names.slice(now + 1) }; emit(); tap(label)
 }
+/** Open a project: its world, and the steps of undo and redo it was saved with. */
+export function loadProject(world: World, past: World[] = [], future: World[] = []) {
+  lastLabel = "open-project"; lastAt = 0; const p = past.slice(-HISTORY)
+  state = { ...state, world, past: p, pastNames: p.map(() => "Earlier step"), nowName: "Opened a project", future, futureNames: future.map(() => "Later step"), sel: { type: "sky" }, picks: [] }; emit(); tap("open-project")
+}
 
 export const terrainById = (w: World, id?: string): Land | undefined => id ? w.terrains?.find(t => t.id === id) : w.land
 export const selectedTerrainId = (s: State) => s.sel.type === "land" && s.sel.id && terrainById(s.world, s.sel.id) ? s.sel.id : undefined
