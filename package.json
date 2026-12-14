@@ -65,7 +65,10 @@
     "mcp"
   ],
   "main": "electron/main.cjs",
-  "author": "ChromeTide",
+  "author": {
+    "name": "ChromeTide",
+    "email": "75284094+WhatMeansGithub@users.noreply.github.com"
+  },
   "homepage": "https://github.com/whatmeansgithub/chrometide",
   "build": {
     "appId": "com.chrometide.app",
