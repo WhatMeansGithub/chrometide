@@ -8,7 +8,7 @@
     "build": "vite build",
     "typecheck": "tsc -b",
     "preview": "vite preview",
-    "test": "npm run build && node tools/app-test.mjs && node tools/parity-test.mjs && node tools/type-test.mjs && node tools/sound-test.mjs",
+    "test": "npm run build && node tools/app-test.mjs && node tools/parity-test.mjs && node tools/type-test.mjs && node tools/sound-test.mjs && node tools/path-test.mjs",
     "sheets": "node tools/engine-shot.mjs worlds && node tools/engine-shot.mjs skies && node tools/design-sheet.mjs",
     "desktop": "npm run build && electron .",
     "desktop:dist": "npm run build && electron-builder"
