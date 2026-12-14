@@ -407,6 +407,23 @@ vec3 pattern(int kind, vec3 p, vec3 a, vec3 b){
   if (kind == 5) return mix(a, b, smoothstep(.45, .55, fract(p.y * 2.5)));
   if (kind == 6) { vec3 c = fract(p * 2.2) - .5; return mix(b, a, smoothstep(.28, .33, length(c))); }
   if (kind == 7) return mix(a, b, smoothstep(.35, .65, n3(p * 2.) * .6 + n3(p * 6.) * .4));
+  if (kind == 9) { float s = step(.74, n3(p * 55.)); float v = n3(p * 12.) * .6 + n3(p * 30.) * .4; return mix(a, b, clamp(s * .9 + (v - .5) * .5, 0., 1.)) * (.85 + .3 * n3(p * 4.)); } // granite
+  if (kind == 10) { float v = p.y * 5. + 1.6 * n3(p * 1.3) + .35 * n3(p * 8.); return mix(a, b, (.5 + .5 * sin(v * 3.)) * .8 + .2 * n3(p * 25.)) * (.88 + .24 * n3(p * 50.)); } // strata
+  if (kind == 11) { float ridge = 1. - smoothstep(0., .06, abs(n3(p * 2.2) * .75 + n3(p * 6.) * .25 - .5)); return mix(a, b, ridge); } // cracks
+  if (kind == 12) { float r = sin(p.x * 9. + 3. * n3(p * 2.)) + sin(p.z * 8. - 2. * n3(p * 2. + 4.)) + sin((p.x + p.z) * 5. + p.y * 3.); return mix(a, b, clamp(.5 + r * .18, 0., 1.)); } // ripples
+  if (kind == 13) { float row = floor(p.y * 3.); float u = (p.x + p.z) * 1.5 + .5 * mod(row, 2.); vec2 g = vec2(fract(u), fract(p.y * 3.));
+    float mortar = clamp(step(g.x, .07) + step(g.y, .13), 0., 1.); float v = n3(vec3(floor(u), row, 1.) * 7.3); return mix(a * (.78 + .44 * v) * (.9 + .2 * n3(p * 30.)), b, mortar); } // bricks
+  if (kind == 14) { vec3 f = abs(fract(p * 2.) - .5); float l = smoothstep(.455, .485, max(f.x, max(f.y, f.z))); vec3 c = floor(p * 2.); return mix(a * (.9 + .2 * hash(c.xy + c.z * 7.)), b, l); } // tiles
+  if (kind == 15) { float n = n3(p * 3.) * .6 + n3(p * 12.) * .4; return mix(a, b, smoothstep(.46, .6, n)) * (.78 + .44 * n3(p * 60.)); } // rust and patina
+  if (kind == 16) { vec2 q = p.xz; float an = atan(q.y, q.x) + 3. * length(q) + 2.5 * n3(p * 1.2); return mix(a, b, .5 + .5 * sin(an * 3.)); } // swirl
+  if (kind == 17) { float n = n3(p * 1.8) * .7 + n3(p * 5.) * .3; return n < .42 ? a : n < .56 ? b : a * b * 1.6; } // camouflage
+  if (kind == 18) return mix(a, b, smoothstep(-1., 1., p.y)); // gradient
+  if (kind == 19) return mix(a, b, step(.8, n3(p * 70.))) * (.9 + .2 * n3(p * 5.)); // flecks
+  if (kind == 20) { float s = mod(floor(p.x * 8.) + floor(p.y * 8.), 2.); float w = s < .5 ? .5 + .5 * sin(p.x * 50.) : .5 + .5 * sin(p.y * 50.); return mix(a, b, w); } // weave
+  if (kind == 21) { float v = sin(p.x * 3. + n3(p * 2.) * 6.) + sin(p.y * 4. + n3(p * 3. + 3.) * 6.) + sin(p.z * 3. + 1.); return mix(a, b, clamp(.5 + v / 6., 0., 1.)); } // plasma
+  if (kind == 22) { float s = n3(p * 3.5); return mix(a, b, smoothstep(.52, .56, s) - smoothstep(.6, .66, s)); } // spots
+  if (kind == 23) { float l = abs(fract(p.y * 5. + n3(p * 2.) * 2.) - .5); return mix(a, b, 1. - smoothstep(.02, .07, l)); } // contour lines
+  if (kind == 24) { float d = sin(p.x * 12. + 4. * n3(p * 1.5)) * .5 + .5; return mix(a, b, d * .6 + .4 * n3(p * 40.)) * (.9 + .2 * n3(p * 90.)); } // dunes
   return a;
 }
 
@@ -439,7 +456,7 @@ vec3 trace(vec3 ro, vec3 rd){
   int stage = 0, bounce = 0; ivec2 primMask = ivec2(0); bool inside = false, ended = false;
   // the surface the ray met, kept for the stages after
   int kind = 0, id = -1; float t = 0.; vec3 p = vec3(0.), n = vec3(0., 1., 0.);
-  vec3 alb = vec3(0.), lp = vec3(0.), pS = vec3(0.), pT = vec3(0.), lampN = vec3(0., 1., 0.), amb = vec3(0.), lamp = vec3(0.), L = uSunDir;
+  vec3 alb = vec3(0.), lp = vec3(0.), pS = vec3(0.), pT = vec3(0.), lampN = vec3(0., 1., 0.), amb = vec3(0.), lamp = vec3(0.), lampSp = vec3(0.), lampL = vec3(0., 1., 0.), L = uSunDir;
   vec4 m0 = vec4(0.), m1 = vec4(0.), m2 = vec4(0.), m3 = vec4(0.), m4 = vec4(0.); float glow = 0., sh = 1., depth = 1e3; bool wantLamps = false, cloud = false;
   vec3 rayQ = vec3(0.), cloudPin = vec3(0.); float rayReach = 0., cloudT0 = 0.;
   for (int it = ZERO; it < 56; it++) {
@@ -466,6 +483,7 @@ vec3 trace(vec3 ro, vec3 rd){
         int fo = int(uLX[l].z + .5); lfall = fo == 0 ? 1. : fo == 1 ? 1. / (1. + d * .3) : 1. / (1. + ld2 * .06);
         reach = d - uLP[l].w - .02;
       }
+      lampL = Ll;
       if (lnl <= 0. || lspot <= 0.) { go = false; lnl = 0.; }
       else if (reach < 0.) { go = false; lfall = 1.; } // within the lamp itself: lit in full
       else { qo = p + lampN * .006; qd = Ll; qmax = reach; }
@@ -587,13 +605,15 @@ vec3 trace(vec3 ro, vec3 rd){
       L = uSunDir; if (uPreview == 0 && uSunSoft > 0.) L = normalize(L + rndBall() * uSunSoft);
       stage = 2; continue;
     }
-    if (stage == 2) { sh = s; lamp = vec3(0.); stage = wantLamps ? 3 : ST_LIT; }
+    if (stage == 2) { sh = s; lamp = vec3(0.); lampSp = vec3(0.); stage = wantLamps ? 3 : ST_LIT; }
     else if (stage == ST_CLOUD) { // through the cloud: its light is gathered, and the ray goes on from its far side
       col += thr * gCloudAcc; thr *= gCloudTr; if (max(thr.r, max(thr.g, thr.b)) < .012) { ended = true; break; }
       clearDistance = max(0., clearDistance - max(th, 0.));
       ro = cloudPin + rd * (th + .02); stage = 0;
       bounce++; if (bounce >= uBounces) break; continue;
-    } else { lamp += uLC[l] * lnl * lspot * s * lfall; stage = l + 1 < uNLight ? stage + 1 : ST_LIT; }
+    } else { vec3 lit = uLC[l] * lnl * lspot * s * lfall; lamp += lit;
+      if (kind == 3 && lnl > 0.) { float g = m3.x; lampSp += lit * pow(max(dot(lampN, normalize(lampL - rd)), 0.), mix(8., 260., g * g)) * m2.w * (.3 + 1.7 * g); } // a lamp's highlight on a shiny thing
+      stage = l + 1 < uNLight ? stage + 1 : ST_LIT; }
     if (stage != ST_LIT) continue;
 
     // ---- the sun's shadow and the lamps are known: light the surface, and send the ray on
@@ -666,7 +686,7 @@ vec3 trace(vec3 ro, vec3 rd){
       vec3 dif = alb * m2.x * (amb * (.85 + .3 * n.y) + uSunCol * nl * 1.1 + lamp);
       refl = clamp(m2.y + (1. - m2.y) * fr * (.25 + .5 * m2.w), 0., 1.);
       tint = mix(vec3(1.), alb, m2.z);
-      col += thr * (spec + alb * glow);
+      col += thr * (spec + lampSp * mix(vec3(1.), alb, m2.z) + alb * glow);
       if (clear > .001) {
         col += thr * (1. - refl) * (1. - clear) * dif;
         bool through;
