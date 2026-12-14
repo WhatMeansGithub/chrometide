@@ -6,7 +6,7 @@ import { Engine } from "./engine/engine"
 import { FONTS, loadFonts, textAspect } from "./engine/lettering"
 import {
   type Kind, type LockKey, type Material, type Thing, type Vec3, type World,
-  FRAMES, KINDS, LANDS, MATERIALS, SEAS, SKIES, TEXTURES, applySky, blankWorld, clone, encodeWorld, landFrom, mat, newId, readCode, roll, seaFrom, textSpec, thing, tidyWorld,
+  FRAMES, KINDS, LIGHT_TYPES, type Light, type LightType, lightSpec, LANDS, MATERIALS, SEAS, SKIES, TEXTURES, applySky, blankWorld, clone, encodeWorld, landFrom, mat, newId, readCode, roll, seaFrom, textSpec, thing, tidyWorld,
 } from "./engine/scene"
 import { WORLDS } from "./engine/worlds"
 import { islandWorld, parseCalendar } from "./features/island"
@@ -25,6 +25,7 @@ function makeThing(o: any): Thing {
   const t = thing(kind, v3(o.position, [0, 2, 0]), v3(o.size, [1, 1, 1]), material(o.material), { name: String(o.name ?? kind).slice(0, 40) })
   if (o.rotation) t.rot = v3(o.rotation, [0, 0, 0]); if (o.role) t.role = o.role; if (typeof o.group === "number") t.group = o.group
   for (const k of ["round", "bob", "spin", "beam", "eq"] as const) if (typeof o[k] === "number") (t as any)[k] = o[k]
+  if (kind === "light") { const l = (o.light ?? {}) as Partial<Light>; t.light = lightSpec(LIGHT_TYPES.includes(l.type as LightType) ? l.type as LightType : "radial", l); if (typeof o.color === "string") t.mat.color = o.color }
   return t
 }
 /** Keep a world inside what the renderer can draw, whatever was sent. */

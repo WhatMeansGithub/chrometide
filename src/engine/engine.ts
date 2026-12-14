@@ -4,8 +4,8 @@
 import * as THREE from "three"
 
 import { LH, LW, glyphLayer, titleField } from "./lettering"
-import { type Land, type Camera, MAX_TERRAINS, type Material, type Thing, type World, KINDS, ROLES, SEA_KINDS, TEXTURES } from "./scene"
-import { DISPLAY_FRAG, MAT_COLS, MAXO, TRACE_FRAG, VERT } from "./shader"
+import { type Land, type Camera, MAX_TERRAINS, type Material, type Thing, type World, FALLOFFS, KINDS, LIGHT_TYPES, ROLES, SEA_KINDS, TEXTURES, lightSpec } from "./scene"
+import { DISPLAY_FRAG, MAT_COLS, MAXL, MAXO, TRACE_FRAG, VERT } from "./shader"
 import { SHAPES, SHAPE_BY_ID } from "./shapes"
 
 export type Phase = "moving" | "blocks" | "refining" | "done"
@@ -52,6 +52,15 @@ const WIRE: Record<string, (r: number) => THREE.BufferGeometry> = {
   model: () => new THREE.EdgesGeometry(new THREE.BoxGeometry(2, 2, 2)),
   text: () => new THREE.EdgesGeometry(new THREE.BoxGeometry(2, 2, 2)),
   ...Object.fromEntries(SHAPES.map((s) => [s.id, s.wire])),
+}
+// lights have no surface, so they are always outlined: a star for the lamp, and lines for which way it shines
+const lines = (pts: number[]) => new THREE.BufferGeometry().setAttribute("position", new THREE.Float32BufferAttribute(pts, 3))
+const STAR = [-1, 0, 0, 1, 0, 0, 0, -1, 0, 0, 1, 0, 0, 0, -1, 0, 0, 1, -.6, -.6, -.6, .6, .6, .6, -.6, .6, -.6, .6, -.6, .6, .6, .6, -.6, -.6, -.6, .6, .6, -.6, -.6, -.6, .6, .6]
+const LIGHT_WIRE: Record<string, () => THREE.BufferGeometry> = {
+  radial: () => lines(STAR),
+  spot: () => { const p = [...STAR], n = 12; for (let i = 0; i < n; i++) { const a = (i / n) * Math.PI * 2, b = ((i + 1) / n) * Math.PI * 2; p.push(Math.cos(a) * 2.4, -5, Math.sin(a) * 2.4, Math.cos(b) * 2.4, -5, Math.sin(b) * 2.4); if (i % 3 === 0) p.push(0, 0, 0, Math.cos(a) * 2.4, -5, Math.sin(a) * 2.4) } return lines(p) },
+  parallel: () => { const p = [...STAR]; for (const [x, z] of [[0, 0], [1.2, 0], [-1.2, 0], [0, 1.2], [0, -1.2]]) p.push(x, 0, z, x, -6, z, x, -6, z, x + .3, -5.4, z, x, -6, z, x - .3, -5.4, z); return lines(p) },
+  area: () => lines([-1, 0, -1, 1, 0, -1, 1, 0, -1, 1, 0, 1, 1, 0, 1, -1, 0, 1, -1, 0, 1, -1, 0, -1, -1, 0, -1, 1, 0, 1, 1, 0, -1, -1, 0, 1, 0, 0, 0, 0, -1.5, 0]),
 }
 
 export class Engine {
@@ -110,7 +119,9 @@ export class Engine {
     })) }
     this.u.uTitlePose = { value: new THREE.Vector4() }
     for (const n of ["uOP", "uOS", "uR0", "uR1", "uR2"]) this.u[n] = { value: Array.from({ length: MAXO }, () => new THREE.Vector4()) }
-    this.u.uLP = { value: Array.from({ length: 4 }, () => new THREE.Vector4()) }; this.u.uLC = { value: Array.from({ length: 4 }, () => new THREE.Vector3()) }; this.u.uLD = { value: Array.from({ length: 4 }, () => new THREE.Vector4(0, -1, 0, -2)) }
+    const v4s = () => Array.from({ length: MAXL }, () => new THREE.Vector4())
+    this.u.uLP = { value: v4s() }; this.u.uLC = { value: Array.from({ length: MAXL }, () => new THREE.Vector3()) }; this.u.uLD = { value: Array.from({ length: MAXL }, () => new THREE.Vector4(0, -1, 0, -2)) }
+    this.u.uLX = { value: v4s() }; this.u.uLA = { value: v4s() }; this.u.uLB = { value: v4s() }
     this.matTex = new THREE.DataTexture(this.matData, MAT_COLS, MAXO + 1, THREE.RGBAFormat, THREE.FloatType); this.matTex.needsUpdate = true
     this.u.uMat = { value: this.matTex }
     const blank = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1, THREE.RGBAFormat); blank.needsUpdate = true
@@ -234,7 +245,7 @@ export class Engine {
     u.uRays.value = num(s.rays, 0, 0, 2); u.uComet.value = num(s.comet, 0, 0, 2); v3("uCometDir", dir(s.seed * 1.3 + 0.7, 0.42 + 0.25 * Math.sin(s.seed * 2.1)))
     this.pictures(w)
     // things
-    const things = w.things.filter((x) => !x.hidden && (x.kind !== "cutout" || !!w.cutout)).slice(0, MAXO); this.ids = things.map((x) => x.id)
+    const things = w.things.filter((x) => !x.hidden && x.kind !== "light" && (x.kind !== "cutout" || !!w.cutout)).slice(0, MAXO); this.ids = things.map((x) => x.id)
     const m4 = new THREE.Matrix4(), e = new THREE.Euler(); let nl = 0; const risers = things.filter((x) => x.text?.motion && x.text.motion !== "none")
     things.forEach((o, i) => {
       const ki = Math.max(0, KINDS.indexOf(o.kind)); const sz = o.size.map((x) => Math.max(0.02, num(x, 1, 0, 200))) as [number, number, number]
@@ -252,10 +263,29 @@ export class Engine {
       this.putMat(i, o.mat)
       if (o.kind === "text") { const t = o.text ?? { str: o.name, font: "sans", style: "solid", edge: "round", bevel: 0.03, stroke: 0.035, bend: 0, arch: 0 }, g = this.glyphFor(t.str || " ", t.font), hgt = sz[1] * 2
         this.matData.set([g.layer, g.uw, g.uh, ["solid", "outline", "tube"].indexOf(t.style) + 10 * ["round", "chisel", "sharp"].indexOf(t.edge), num(t.bevel, 0.03, 0, 0.2) * hgt, num(t.stroke, 0.035, 0.005, 0.2) * hgt, THREE.MathUtils.degToRad(num(t.bend, 0, -360, 360)), THREE.MathUtils.degToRad(num(t.arch, 0, -180, 180))], i * MAT_COLS * 4 + 24) }
-      if (o.kind !== "cutout" && o.mat.glow > 0 && nl < 4 && o.role === "solid") { const c = hex(o.mat.color), p = o.mat.glow * Math.min(40, 2.5 + sz[0] * sz[0] * 4)
+      if (o.kind !== "cutout" && o.mat.glow > 0 && nl < MAXL && o.role === "solid") { const c = hex(o.mat.color), p = o.mat.glow * Math.min(40, 2.5 + sz[0] * sz[0] * 4)
         u.uLP.value[nl].set(o.pos[0], o.pos[1] + bob, o.pos[2], Math.max(...sz)); const beam = num(o.beam, 0, 0, 170), k = beam > 0 ? 2.2 : 1; u.uLC.value[nl].set(c[0] * p * k, c[1] * p * k, c[2] * p * k)
-        u.uLD.value[nl].set(-el[4], -el[5], -el[6], beam > 0 ? Math.cos(THREE.MathUtils.degToRad(beam / 2)) : -2); nl++ }
+        u.uLD.value[nl].set(-el[4], -el[5], -el[6], beam > 0 ? Math.cos(THREE.MathUtils.degToRad(beam / 2)) : -2)
+        u.uLX.value[nl].set(beam > 0 ? 1 : 0, 0, 2, 0); u.uLA.value[nl].set(0, 0, 0, 0.06); u.uLB.value[nl].set(0, 0, 0, 0); nl++ }
     })
+    // lights: lamps with no body, after the glowing things
+    for (const o of w.things) {
+      if (o.hidden || o.kind !== "light" || nl >= MAXL) continue
+      const L = o.light ?? lightSpec("radial"), type = Math.max(0, LIGHT_TYPES.indexOf(L.type)), c = hex(o.mat.color)
+      const fo = L.type === "parallel" ? 0 : Math.max(0, FALLOFFS.indexOf(L.falloff)), power = num(L.power, 1.5, 0, 10) * (fo === 0 ? 1 : fo === 1 ? 3 : 12)
+      e.set(THREE.MathUtils.degToRad(o.rot[1]), THREE.MathUtils.degToRad(o.rot[0]), THREE.MathUtils.degToRad(o.rot[2]), "YXZ"); m4.makeRotationFromEuler(e); const el = m4.elements
+      const sz = o.size.map((x) => Math.max(0.02, num(x, 1, 0, 200)))
+      u.uLP.value[nl].set(num(o.pos[0], 0), num(o.pos[1], 4), num(o.pos[2], 0), 0)
+      u.uLC.value[nl].set(c[0] * power, c[1] * power, c[2] * power)
+      const spot = L.type === "spot", half = THREE.MathUtils.degToRad(num(L.angle, 40, 1, 170) / 2), rim = num(L.edge, 0.3, 0, 1)
+      // the rim's soft edge runs inward from the cone's own width
+      const cosOut = Math.cos(half), cosIn = Math.cos(half * (1 - rim * 0.95))
+      u.uLD.value[nl].set(-el[4], -el[5], -el[6], spot ? cosOut : -2)
+      u.uLX.value[nl].set(type, num(L.soft, 0.15, 0, 5), fo, 0)
+      u.uLA.value[nl].set(el[0] * sz[0], el[1] * sz[0], el[2] * sz[0], Math.max(0.005, cosIn - cosOut))
+      u.uLB.value[nl].set(el[8] * sz[2], el[9] * sz[2], el[10] * sz[2], 0)
+      nl++
+    }
     u.uNObj.value = things.length; u.uNLight.value = nl
     // lettering
     const ti = w.title
@@ -330,13 +360,13 @@ export class Engine {
     const w = this.world; if (!w || w.cam.pano || this.live) return
     const all = this.showWires && this.stage < 3 && this.sample === 0 && this.moving
     const want = new Set<string>()
-    for (const t of w.things) { if (t.hidden) continue; if (!(all || t.id === this.selected)) continue; want.add(t.id)
-      let l = this.wires.get(t.id); const dial = SHAPE_BY_ID[t.kind]?.dial ? Math.round(num(t.round, 0.5, 0, 1) * 50) / 50 : 0, key = `${t.kind}:${dial}` // a shape with a dial is outlined as dialled
+    for (const t of w.things) { if (t.hidden) continue; const lit = t.kind === "light"; if (!(all || t.id === this.selected || (lit && this.showWires))) continue; want.add(t.id)
+      let l = this.wires.get(t.id); const dial = SHAPE_BY_ID[t.kind]?.dial ? Math.round(num(t.round, 0.5, 0, 1) * 50) / 50 : 0, key = lit ? `light:${t.light?.type}` : `${t.kind}:${dial}` // a shape with a dial is outlined as dialled
       if (!l || l.userData.key !== key) { if (l) { this.wireScene.remove(l); l.geometry.dispose(); (l.material as THREE.Material).dispose() }
-        l = new THREE.LineSegments((WIRE[t.kind] ?? WIRE.sphere)(dial), new THREE.LineBasicMaterial({ transparent: true, depthTest: false })); l.userData.key = key; this.wires.set(t.id, l); this.wireScene.add(l) }
-      l.position.set(...t.pos); l.scale.set(...t.size); l.rotation.set(THREE.MathUtils.degToRad(t.rot[1]), THREE.MathUtils.degToRad(t.rot[0]), THREE.MathUtils.degToRad(t.rot[2]), "YXZ")
+        l = new THREE.LineSegments(lit ? (LIGHT_WIRE[t.light?.type ?? "radial"] ?? LIGHT_WIRE.radial)() : (WIRE[t.kind] ?? WIRE.sphere)(dial), new THREE.LineBasicMaterial({ transparent: true, depthTest: false })); l.userData.key = key; this.wires.set(t.id, l); this.wireScene.add(l) }
+      l.position.set(...t.pos); if (lit) { const k = t.light?.type === "area" ? 1 : 0.35; l.scale.set(t.light?.type === "area" ? t.size[0] : k, k, t.light?.type === "area" ? t.size[2] : k) } else l.scale.set(...t.size); l.rotation.set(THREE.MathUtils.degToRad(t.rot[1]), THREE.MathUtils.degToRad(t.rot[0]), THREE.MathUtils.degToRad(t.rot[2]), "YXZ")
       const mat = l.material as THREE.LineBasicMaterial; const sel = t.id === this.selected
-      mat.color.set(sel ? (t.role === "cut" ? 0xff7a5c : 0xffffff) : 0x9fe8ff); mat.opacity = sel ? 0.95 : 0.45; l.visible = true }
+      mat.color.set(sel ? (t.role === "cut" ? 0xff7a5c : 0xffffff) : lit ? 0xffd27a : 0x9fe8ff); mat.opacity = sel ? 0.95 : lit ? 0.7 : 0.45; l.visible = true }
     for (const [id, l] of this.wires) if (!want.has(id)) { l.visible = false; if (!w.things.some((t) => t.id === id)) { this.wireScene.remove(l); l.geometry.dispose(); (l.material as THREE.Material).dispose(); this.wires.delete(id) } }
     if (!want.size) return
     const b = camBasis(w.cam), mn = Math.min(this.w, this.h); b.pos.y = Math.max(b.pos.y, 0.25)

@@ -6,6 +6,7 @@ import { KINDS, MAX_TERRAINS } from "./scene"
 import { shapeBranches, shapeFunctions } from "./shapes"
 
 export const MAXO = 20 // things per world
+export const MAXL = 8 // lamps: lights and glowing things together (MAX_LIGHTS in scene.ts)
 export const MAT_COLS = 8 // texels of material per thing (row MAXO is the lettering)
 
 export const VERT = /* glsl */ `
@@ -47,6 +48,7 @@ export const TRACE_FRAG = /* glsl */ `
 precision highp float; precision highp int; precision highp sampler2D; precision highp sampler3D;
 out vec4 outCol;
 #define MAXO ${MAXO}
+#define MAXL ${MAXL}
 #define MAXG 4
 #define ZERO min(uNObj, 0) // 0, but the compiler cannot know: loops from it are not unrolled into copies (every long loop here starts from it)
 uniform vec2 uRes; uniform int uSample, uPreview, uMode, uLDR, uBounces; uniform float uBlend, uTime; uniform vec2 uPickUV;
@@ -61,9 +63,12 @@ uniform highp sampler2DArray uSculpt; uniform vec2 uGridCenter;
 Terrain land;
 uniform int uNObj; uniform vec4 uOP[MAXO], uOS[MAXO], uR0[MAXO], uR1[MAXO], uR2[MAXO];
 uniform sampler2D uMat;
-uniform int uNLight; uniform vec4 uLP[4]; uniform vec3 uLC[4];
+// lamps: uLP position and body radius; uLC colour times power; uLD the way it points, and the cosine of half its beam
+// (-2 for all around); uLX kind (0 radial, 1 spot, 2 parallel, 3 area), soft-shadow size, falloff (0 none, 1 linear,
+// 2 square), 0; uLA an area light's half-width along its side, and the width of a beam's soft rim; uLB its half-depth
+uniform int uNLight; uniform vec4 uLP[MAXL]; uniform vec3 uLC[MAXL]; uniform vec4 uLX[MAXL], uLA[MAXL], uLB[MAXL];
 uniform sampler2D uLetters; uniform vec4 uTitlePose; uniform vec3 uTitleBox;
-uniform vec4 uLD[4]; uniform float uRays, uComet, uGridHalf; uniform vec3 uCometDir, uPRo, uPRd; uniform sampler2D uPic; uniform sampler3D uModel; uniform highp sampler2DArray uGlyph;
+uniform vec4 uLD[MAXL]; uniform float uRays, uComet, uGridHalf; uniform vec3 uCometDir, uPRo, uPRd; uniform sampler2D uPic; uniform sampler3D uModel; uniform highp sampler2DArray uGlyph;
 
 // ---------- random ----------
 uint rs;
@@ -412,8 +417,10 @@ vec4 gOut; // what a pick or mask pass writes (uMode != 0)
 // and Edge on Windows) writes a function out in full wherever it is called: called where each was wanted, they took
 // over two minutes to compile there. What a step does is its stage:
 //   0 what the ray meets (or, inside a glass, where it comes out);   1 the light rays' look toward the sun;
-//   2 the sun's shadow on the surface;   3 to 6 a lamp's;   7 the walk through a thing made of cloud;
+//   2 the sun's shadow on the surface;   3 to 3+MAXL-1 a lamp's;   ST_CLOUD the walk through a thing made of cloud;
 // then the surface is lit and the ray sent on.
+#define ST_CLOUD 30
+#define ST_LIT 31
 vec3 trace(vec3 ro, vec3 rd){
   float waterScale = 1.;
   float clearDistance = uHazeStart; // Carry the clear interval through reflections and refractions.
@@ -429,25 +436,35 @@ vec3 trace(vec3 ro, vec3 rd){
   for (int it = ZERO; it < 56; it++) {
     // ---- this step's march through the things
     vec3 qo = ro, qd = rd; float qmax = 900., tsea = 1e9; int what = 0; bool go = true;
-    float lnl = 0., lspot = 0., ld2 = 0.; int l = max(stage - 3, 0);
+    float lnl = 0., lspot = 0., ld2 = 0., lfall = 1.; int l = min(max(stage - 3, 0), MAXL - 1);
     if (stage == 0) {
       if (inside) { what = 1; qmax = 40.; gMask = primMask; }
       else { if (uGround != 5 && rd.y < -1e-5) { float tw = -ro.y / rd.y; if (tw > 1e-3) tsea = tw; } qmax = min(tsea, 900.); }
     } else if (stage == 1) { qo = rayQ; qd = uSunDir; qmax = 600.; }
     else if (stage == 2) { qo = pS; qd = L; qmax = 600.; }
-    else if (stage == 7) { what = 2; qo = cloudPin; qmax = cloudT0; gMask = primMask; }
+    else if (stage == ST_CLOUD) { what = 2; qo = cloudPin; qmax = cloudT0; gMask = primMask; }
     else {
-      vec3 Lv = uLP[l].xyz - p; ld2 = dot(Lv, Lv); float d = sqrt(ld2); vec3 Ll = Lv / d; lnl = dot(lampN, Ll);
-      lspot = uLD[l].w > -1.5 ? smoothstep(uLD[l].w, uLD[l].w + .06, dot(-Ll, uLD[l].xyz)) : 1.;
-      float reach = d - uLP[l].w - .02;
+      int ty = int(uLX[l].x + .5); vec3 Ll; float reach;
+      if (ty == 2) { // parallel: from far away, all one way, like a second sun
+        Ll = -uLD[l].xyz; if (uPreview == 0 && uLX[l].y > 0.) Ll = normalize(Ll + rndBall() * uLX[l].y * .25);
+        lnl = dot(lampN, Ll); lspot = 1.; reach = 600.;
+      } else {
+        vec3 lpos = uLP[l].xyz; // a point on the lamp, a different one each pass, so the passes add up to soft shadows
+        if (uPreview == 0) { if (ty == 3) lpos += uLA[l].xyz * (rnd() * 2. - 1.) + uLB[l].xyz * (rnd() * 2. - 1.); else if (uLX[l].y > 0.) lpos += rndBall() * uLX[l].y; }
+        vec3 Lv = lpos - p; ld2 = dot(Lv, Lv); float d = sqrt(ld2); Ll = Lv / d; lnl = dot(lampN, Ll);
+        float facing = dot(-Ll, uLD[l].xyz);
+        lspot = ty == 3 ? max(facing, 0.) : uLD[l].w > -1.5 ? smoothstep(uLD[l].w, uLD[l].w + uLA[l].w, facing) : 1.;
+        int fo = int(uLX[l].z + .5); lfall = fo == 0 ? 1. : fo == 1 ? 1. / (1. + d * .3) : 1. / (1. + ld2 * .06);
+        reach = d - uLP[l].w - .02;
+      }
       if (lnl <= 0. || lspot <= 0.) { go = false; lnl = 0.; }
-      else if (reach < 0.) { go = false; ld2 = 0.; } // within the lamp itself: lit in full
+      else if (reach < 0.) { go = false; lfall = 1.; } // within the lamp itself: lit in full
       else { qo = p + lampN * .006; qd = Ll; qmax = reach; }
     }
     int hid = 0; float th = -1.;
     if (go) th = marchThings(qo, qd, qmax, what, stage == 0, hid);
     bool hitThing = stage == 0 && (inside || (th > 0. && th < tsea));
-    float sFar = (stage == 0 || stage == 7) ? 1. : shadowOf(th, hid); // a shadow ray: what the things let by
+    float sFar = (stage == 0 || stage == ST_CLOUD) ? 1. : shadowOf(th, hid); // a shadow ray: what the things let by
     // ---- its march over the land: the ray's own, or toward the sun for the land's shadow
     bool landRay = uTerrainCount > 0 && stage == 0 && !inside, landShadow = uTerrainCount > 0 && (stage == 1 || stage == 2) && sFar > 0.;
     float tl = -1.; int piece = 0;
@@ -561,14 +578,14 @@ vec3 trace(vec3 ro, vec3 rd){
       L = uSunDir; if (uPreview == 0 && uSunSoft > 0.) L = normalize(L + rndBall() * uSunSoft);
       stage = 2; continue;
     }
-    if (stage == 2) { sh = s; lamp = vec3(0.); stage = wantLamps ? 3 : 9; }
-    else if (stage == 7) { // through the cloud: its light is gathered, and the ray goes on from its far side
+    if (stage == 2) { sh = s; lamp = vec3(0.); stage = wantLamps ? 3 : ST_LIT; }
+    else if (stage == ST_CLOUD) { // through the cloud: its light is gathered, and the ray goes on from its far side
       col += thr * gCloudAcc; thr *= gCloudTr; if (max(thr.r, max(thr.g, thr.b)) < .012) { ended = true; break; }
       clearDistance = max(0., clearDistance - max(th, 0.));
       ro = cloudPin + rd * (th + .02); stage = 0;
       bounce++; if (bounce >= uBounces) break; continue;
-    } else { lamp += uLC[l] * lnl * lspot * s / (1. + ld2 * .06); stage = l + 1 < uNLight ? stage + 1 : 9; }
-    if (stage != 9) continue;
+    } else { lamp += uLC[l] * lnl * lspot * s * lfall; stage = l + 1 < uNLight ? stage + 1 : ST_LIT; }
+    if (stage != ST_LIT) continue;
 
     // ---- the sun's shadow and the lamps are known: light the surface, and send the ray on
     stage = 0;
@@ -632,7 +649,7 @@ vec3 trace(vec3 ro, vec3 rd){
         gCloudStep = span * 2.2 / 22.; gCloudSoft = min(sz.x, min(sz.y, sz.z)) * .45; gCloudDen = m4.y; gCloudAlb = alb; gCloudAmb = amb; gCloudSun = sh; gCloudAt = uOP[id].xyz;
         gCloudAcc = vec3(0.); gCloudTr = 1.;
         cloudPin = p + rd * .01; cloudT0 = gCloudStep * (uPreview == 1 ? .5 : rnd());
-        stage = 7; continue; }
+        stage = ST_CLOUD; continue; }
       float nl = max(dot(n, uSunDir), 0.) * sh;
       vec3 rf = reflect(rd, n);
       float fr = pow(1. - max(dot(-rd, n), 0.), 5.);
