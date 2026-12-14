@@ -398,6 +398,23 @@ vec3 pattern(int kind, vec3 p, vec3 a, vec3 b){
   if (kind == 5) return mix(a, b, smoothstep(.45, .55, fract(p.y * 2.5)));
   if (kind == 6) { vec3 c = fract(p * 2.2) - .5; return mix(b, a, smoothstep(.28, .33, length(c))); }
   if (kind == 7) return mix(a, b, smoothstep(.35, .65, n3(p * 2.) * .6 + n3(p * 6.) * .4));
+  if (kind == 9) { float s = step(.74, n3(p * 55.)); float v = n3(p * 12.) * .6 + n3(p * 30.) * .4; return mix(a, b, clamp(s * .9 + (v - .5) * .5, 0., 1.)) * (.85 + .3 * n3(p * 4.)); } // granite
+  if (kind == 10) { float v = p.y * 5. + 1.6 * n3(p * 1.3) + .35 * n3(p * 8.); return mix(a, b, (.5 + .5 * sin(v * 3.)) * .8 + .2 * n3(p * 25.)) * (.88 + .24 * n3(p * 50.)); } // strata
+  if (kind == 11) { float ridge = 1. - smoothstep(0., .06, abs(n3(p * 2.2) * .75 + n3(p * 6.) * .25 - .5)); return mix(a, b, ridge); } // cracks
+  if (kind == 12) { float r = sin(p.x * 9. + 3. * n3(p * 2.)) + sin(p.z * 8. - 2. * n3(p * 2. + 4.)) + sin((p.x + p.z) * 5. + p.y * 3.); return mix(a, b, clamp(.5 + r * .18, 0., 1.)); } // ripples
+  if (kind == 13) { float row = floor(p.y * 3.); float u = (p.x + p.z) * 1.5 + .5 * mod(row, 2.); vec2 g = vec2(fract(u), fract(p.y * 3.));
+    float mortar = clamp(step(g.x, .07) + step(g.y, .13), 0., 1.); float v = n3(vec3(floor(u), row, 1.) * 7.3); return mix(a * (.78 + .44 * v) * (.9 + .2 * n3(p * 30.)), b, mortar); } // bricks
+  if (kind == 14) { vec3 f = abs(fract(p * 2.) - .5); float l = smoothstep(.455, .485, max(f.x, max(f.y, f.z))); vec3 c = floor(p * 2.); return mix(a * (.9 + .2 * hash(c.xy + c.z * 7.)), b, l); } // tiles
+  if (kind == 15) { float n = n3(p * 3.) * .6 + n3(p * 12.) * .4; return mix(a, b, smoothstep(.46, .6, n)) * (.78 + .44 * n3(p * 60.)); } // rust and patina
+  if (kind == 16) { vec2 q = p.xz; float an = atan(q.y, q.x) + 3. * length(q) + 2.5 * n3(p * 1.2); return mix(a, b, .5 + .5 * sin(an * 3.)); } // swirl
+  if (kind == 17) { float n = n3(p * 1.8) * .7 + n3(p * 5.) * .3; return n < .42 ? a : n < .56 ? b : a * b * 1.6; } // camouflage
+  if (kind == 18) return mix(a, b, smoothstep(-1., 1., p.y)); // gradient
+  if (kind == 19) return mix(a, b, step(.8, n3(p * 70.))) * (.9 + .2 * n3(p * 5.)); // flecks
+  if (kind == 20) { float s = mod(floor(p.x * 8.) + floor(p.y * 8.), 2.); float w = s < .5 ? .5 + .5 * sin(p.x * 50.) : .5 + .5 * sin(p.y * 50.); return mix(a, b, w); } // weave
+  if (kind == 21) { float v = sin(p.x * 3. + n3(p * 2.) * 6.) + sin(p.y * 4. + n3(p * 3. + 3.) * 6.) + sin(p.z * 3. + 1.); return mix(a, b, clamp(.5 + v / 6., 0., 1.)); } // plasma
+  if (kind == 22) { float s = n3(p * 3.5); return mix(a, b, smoothstep(.52, .56, s) - smoothstep(.6, .66, s)); } // spots
+  if (kind == 23) { float l = abs(fract(p.y * 5. + n3(p * 2.) * 2.) - .5); return mix(a, b, 1. - smoothstep(.02, .07, l)); } // contour lines
+  if (kind == 24) { float d = sin(p.x * 12. + 4. * n3(p * 1.5)) * .5 + .5; return mix(a, b, d * .6 + .4 * n3(p * 40.)) * (.9 + .2 * n3(p * 90.)); } // dunes
   return a;
 }
 
