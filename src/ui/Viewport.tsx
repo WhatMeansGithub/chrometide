@@ -21,6 +21,9 @@ import { useIsMobile } from "@/hooks/use-mobile"
 import { addTerrain, selectedTerrainId, editTerrain, addThing, duplicateThing, edit, editThing, engine, get, moveThings, patch, removeThing, rollDice, selectedIds, selectedThing, selectThing, setEngine, shareLink, toggleLock, undo, useApp } from "@/store"
 import { type GizmoDrag, type GizmoMode, type Handle, beginDrag, dragTo, hitGizmo } from "@/engine/gizmo"
 
+import { fly, onRim, orbit, swing, trackball } from "@/camera"
+
+import { CameraBar } from "./CameraBar"
 import { WELCOME_KEY, toggleSheet, useSheet } from "./sheet"
 
 export const KIND_ICON: Record<Kind, React.ComponentType<{ className?: string }>> = {
@@ -76,7 +79,7 @@ export function Viewport() {
   const world = useApp((s) => s.world), sel = useApp((s) => s.sel), quality = useApp((s) => s.quality), wires = useApp((s) => s.wires), mask = useApp((s) => s.mask)
   const locks = useApp((s) => s.locks), rolls = useApp((s) => s.rolls), status = useApp((s) => s.status), sculpt = useApp((s) => s.sculpt)
   const picked = useApp(selectedThing), many = useApp((s) => selectedIds(s).length)
-  const canUndo = useApp(s => s.past.length > 0)
+  const canUndo = useApp(s => s.past.length > 0), camMode = useApp((s) => s.camMode)
   const [brushId, setBrushId] = React.useState<string | null>(null)
   const painting = !!picked && brushId === picked.id
   React.useEffect(() => { setBrushId(null) }, [picked?.id])
@@ -124,7 +127,7 @@ export function Viewport() {
   }, [css])
 
   // ---------- touching the picture ----------
-  const drag = React.useRef<null | { mode: "orbit" | "thing" | "sun" | "sculpt" | "pan" | "paint" | "gizmo"; id?: string; x: number; y: number; moved: boolean; planeY: number; off: [number, number]; hit: string; ids?: string[]; start?: [number, number, number]; applied?: [number, number, number]; g?: GizmoDrag; starts?: Record<string, { rot: [number, number, number]; size: [number, number, number] }> }>(null)
+  const drag = React.useRef<null | { mode: "orbit" | "trackball" | "fly" | "thing" | "sun" | "sculpt" | "pan" | "paint" | "gizmo"; id?: string; x: number; y: number; moved: boolean; planeY: number; off: [number, number]; hit: string; ang?: [number, number]; roll?: boolean; ids?: string[]; start?: [number, number, number]; applied?: [number, number, number]; g?: GizmoDrag; starts?: Record<string, { rot: [number, number, number]; size: [number, number, number] }> }>(null)
   const [hot, setHot] = React.useState<Handle | null>(null)
   const gizmo = useApp((s) => s.gizmo), picks = useApp((s) => selectedIds(s).join())
   // the transform tool sits on the main picked thing (in the middle of them all when several move)
@@ -187,7 +190,7 @@ export function Viewport() {
     if (hit?.kind === "sky") { const { rd } = engine.ray(nx, ny), s = w.sky.sun
       const sd = new THREE.Vector3(Math.cos(s.el) * Math.sin(s.az), Math.sin(s.el), Math.cos(s.el) * Math.cos(s.az))
       if (rd.dot(sd) > Math.cos(0.09)) { drag.current = { ...d, mode: "sun" }; patch({ sel: { type: "sky" } }); return } }
-    drag.current = { ...d, mode: e.shiftKey || e.button === 2 ? "pan" : "orbit" }
+    drag.current = e.shiftKey || e.button === 2 ? { ...d, mode: "pan" } : { ...d, mode: get().camMode, ang: [nx, ny], roll: get().camMode === "trackball" && onRim(nx, ny) }
   }
   const move = (e: React.PointerEvent) => {
     const p = pts.current.get(e.pointerId); if (!p || !engine) return
@@ -209,7 +212,9 @@ export function Viewport() {
       if (nx >= 0 && nx <= 1 && ny >= 0 && ny <= 1) stamp(engine.pick(nx, ny))
       return
     }
-    if (d.mode === "orbit") edit("orbit", (w) => { w.cam.yaw -= dx * 0.006; w.cam.pitch = Math.max(0.01, Math.min(1.5, w.cam.pitch + dy * 0.004)) })
+    if (d.mode === "orbit") edit("orbit", (w) => orbit(w.cam, dx, dy))
+    else if (d.mode === "trackball") { const was = d.ang ?? [nx, ny]; d.ang = [nx, ny]; edit("orbit", (w) => trackball(w.cam, dx, dy, d.roll ? swing(was[0], was[1], nx, ny, css.w / css.h) : 0)) }
+    else if (d.mode === "fly") edit("fly", (w) => fly(w.cam, dx, dy, e.altKey))
     else if (d.mode === "pan") edit("pan", (w) => { const b = engine!.ray(0.5, 0.5).basis, k = w.cam.dist * 0.0016; w.cam.target = [w.cam.target[0] - b.rt.x * dx * k + b.up.x * dy * k, Math.max(0, w.cam.target[1] - b.rt.y * dx * k + b.up.y * dy * k), w.cam.target[2] - b.rt.z * dx * k + b.up.z * dy * k] })
     else if (d.mode === "gizmo" && d.g && d.ids && d.starts) {
       const r = dragTo(engine.gizmoView({ w: css.w, h: css.h }), d.g, nx, ny); if (!r) return
@@ -234,7 +239,7 @@ export function Viewport() {
     if (e.type === "pointerup" && drag.current?.mode === "paint" && pendingTouchStamp.current) stamp(pendingTouchStamp.current)
     pendingTouchStamp.current = null
     pts.current.delete(e.pointerId); pinch.current = pinchDistance(); const d = drag.current; drag.current = null; setHot(null)
-    if (d && !d.moved && d.mode === "orbit") { const k = d.hit; if (k === "land") patch({ sel: { type: "land", id: d.id } }); else if (k === "sky" || k === "sea" || k === "title") patch({ sel: { type: k } }) }
+    if (d && !d.moved && (d.mode === "orbit" || d.mode === "trackball" || d.mode === "fly")) { const k = d.hit; if (k === "land") patch({ sel: { type: "land", id: d.id } }); else if (k === "sky" || k === "sea" || k === "title") patch({ sel: { type: k } }) }
   }
   const wheel = React.useCallback((e: WheelEvent) => { e.preventDefault(); edit("zoom", (w) => { w.cam.dist = Math.max(3, Math.min(120, w.cam.dist * Math.exp(e.deltaY * 0.0012))) }) }, [])
   React.useEffect(() => { const c = canvas.current!; c.addEventListener("wheel", wheel, { passive: false }); return () => c.removeEventListener("wheel", wheel) }, [wheel])
@@ -258,9 +263,12 @@ export function Viewport() {
         <div className="pointer-events-none absolute inset-x-0 bottom-0 h-0.5 overflow-hidden rounded-b-[3px]">
           <div className="h-full bg-white/70 transition-[width,opacity] duration-300" style={{ width: `${pct * 100}%`, opacity: status.phase === "done" ? 0 : 1 }} />
         </div>
+        {camMode === "trackball" && <div className="pointer-events-none absolute inset-0 inset-[6%] rounded-[50%] border border-dashed border-white/25" aria-hidden data-testid="trackball-ring" />}
         {err && <div className="absolute inset-0 grid place-items-center bg-background p-6 text-center text-sm text-muted-foreground" data-testid="trouble">{err}</div>}
         {lost && <PictureRest gone={lost === "gone"} />}
       </div>
+
+      <CameraBar />
 
       {/* what you can do to the selected thing, right where it is */}
       {picked && (

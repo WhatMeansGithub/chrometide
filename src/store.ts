@@ -9,6 +9,7 @@ import type { GizmoMode } from "./engine/gizmo"
 import { keep, recall } from "./lib/keep"
 import { notify } from "./notice"
 
+export type CamMode = "orbit" | "trackball" | "fly"
 export type Sel = { type: "sky" | "sea" | "title" | "camera" | "picture" | "sound" } | { type: "land"; id?: string } | { type: "thing"; id: string }
 export interface Saved { id: string; name: string; code: string; thumb: string; at: number }
 export interface State {
@@ -17,6 +18,10 @@ export interface State {
   picks: string[]
   /** which handles the transform tool shows on the picked thing */
   gizmo: GizmoMode; past: World[]; future: World[]
+  /** what each step of undo was, so the history panel can say so: pastNames[i] made past[i], nowName made the world, futureNames[i] made future[i] */
+  pastNames: string[]; nowName: string; futureNames: string[]
+  /** how dragging the picture moves the camera */
+  camMode: CamMode
   quality: number; status: Status; saved: Saved[]; sculpt: { tool: "off" | "raise" | "lower" | "smooth" | "erode"; size: number }
   wires: boolean; mask: number; dialog: null | "cover" | "loop" | "find" | "gallery"; rolls: number
   playhead: number; playing: boolean; timeline: boolean; phase: number | null
@@ -33,13 +38,21 @@ const loadSaved = (): Saved[] => {
 }
 
 let state: State = {
-  world: STARTERS[0](), sel: { type: "sky" }, picks: [], gizmo: "move", locks: [], past: [], future: [], quality: 1,
+  world: STARTERS[0](), sel: { type: "sky" }, picks: [], gizmo: "move", locks: [], past: [], future: [], pastNames: [], nowName: "Start", futureNames: [], camMode: "orbit", quality: 1,
   status: { phase: "blocks", samples: 0, target: 16 }, saved: loadSaved(), sculpt: { tool: "off", size: 0.12 },
   wires: true, mask: 0, dialog: null, rolls: 0, playhead: 0, playing: false, timeline: false, phase: null, song: null, sounding: false, mic: false, design: designOpts({ format: "cd" }),
 }
 const subs = new Set<() => void>()
 const emit = () => subs.forEach((f) => f())
 export const get = () => state
+const HISTORY = 80
+/** The history panel's words for an edit: "orbit" becomes "Moved the camera", and ids on the end are dropped. */
+const NAMES: [RegExp, string][] = [[/^(orbit|pan|zoom|cam)/, "Moved the camera"], [/^view-go/, "Went to a saved view"], [/^view-save/, "Saved a view"], [/^view-clear/, "Cleared a saved view"], [/^view-/, "Changed the view"],
+  [/^gizmo-move|^move|^nudge/, "Moved"], [/^gizmo-turn/, "Turned"], [/^gizmo-size/, "Resized"], [/^add-terrain/, "Added terrain"], [/^remove-terrain/, "Removed terrain"], [/^add/, "Added a thing"], [/^remove/, "Removed things"], [/^dice/, "Rolled the dice"],
+  [/^land|^sculpt/, "Changed the land"], [/^sky|^sun/, "Changed the sky"], [/^sea/, "Changed the sea"], [/^paint/, "Painted copies"], [/^align/, "Aligned"], [/^distribute/, "Spaced out"], [/^anchor/, "Anchored"], [/^open/, "Opened a world"], [/^name/, "Renamed"], [/^anim/, "Changed the animation"], [/^frame/, "Changed the frame"], [/^replace/, "Replaced the world"]]
+export const friendly = (label: string) => NAMES.find(([re]) => re.test(label))?.[1] ?? (label.replace(/[:\d].*$/, "").replace(/^./, (c) => c.toUpperCase()).slice(0, 28) || "Changed")
+/** The history fields for a step that is not one of the grouped edits: what was current goes to the past. */
+const stepped = (name: string): Pick<State, "past" | "future" | "pastNames" | "nowName" | "futureNames"> => ({ past: [...state.past.slice(-HISTORY), state.world], pastNames: [...state.pastNames.slice(-HISTORY), state.nowName], nowName: name, future: [], futureNames: [] })
 export function patch(p: Partial<State>) { if (p.sel && !p.picks) p = { ...p, picks: [] } /* choosing something new drops the old group */; state = { ...state, ...p }; emit() }
 export function useApp<T>(pick: (s: State) => T): T {
   return React.useSyncExternalStore((f) => { subs.add(f); return () => subs.delete(f) }, () => pick(state))
@@ -59,12 +72,19 @@ export function edit(label: string, fn: (w: World) => void, groupWindowMs = 700)
   // editing while the playhead sits on a key changes that key
   const ki = keyAt(next.anim, state.playhead); if (ki >= 0 && !label.startsWith("anim")) next.anim!.keys[ki].pose = pose(next)
   if (next.cutout && !usesCutout(next)) delete next.cutout
-  state = { ...state, world: next, past: fresh ? [...state.past.slice(-80), state.world] : state.past, future: [] }
+  state = { ...state, world: next, past: fresh ? [...state.past.slice(-HISTORY), state.world] : state.past, pastNames: fresh ? [...state.pastNames.slice(-HISTORY), state.nowName] : state.pastNames, nowName: fresh ? friendly(label) : state.nowName, future: [], futureNames: [] }
   lastLabel = label; lastAt = now; emit(); tap(label)
 }
-export function replaceWorld(w: World, label = "replace") { lastLabel = label; lastAt = 0; state = { ...state, world: w, past: [...state.past.slice(-80), state.world], future: [], sel: { type: "sky" } }; emit(); tap(label) }
-export function undo() { const p = state.past.at(-1); if (!p) return; lastAt = 0; state = { ...state, world: p, past: state.past.slice(0, -1), future: [state.world, ...state.future] }; emit(); tap("undo") }
-export function redo() { const f = state.future[0]; if (!f) return; lastAt = 0; state = { ...state, world: f, past: [...state.past, state.world], future: state.future.slice(1) }; emit(); tap("redo") }
+export function replaceWorld(w: World, label = "replace") { lastLabel = label; lastAt = 0; state = { ...state, world: w, ...stepped(friendly(label)), sel: { type: "sky" } }; emit(); tap(label) }
+export function undo() { travel(1, "undo") }
+export function redo() { travel(-1, "redo") }
+/** Go back `n` steps in the history (forward, if n is negative) in one move, so a click on an old step is one change. */
+export function travel(n: number, label = n > 0 ? "undo" : "redo") {
+  const back = Math.max(-state.future.length, Math.min(state.past.length, Math.trunc(n))); if (!back) return
+  lastAt = 0
+  const all = [...state.past, state.world, ...state.future], names = [...state.pastNames, state.nowName, ...state.futureNames], now = state.past.length - back
+  state = { ...state, world: all[now], past: all.slice(0, now), future: all.slice(now + 1), pastNames: names.slice(0, now), nowName: names[now], futureNames: names.slice(now + 1) }; emit(); tap(label)
+}
 
 export const terrainById = (w: World, id?: string): Land | undefined => id ? w.terrains?.find(t => t.id === id) : w.land
 export const selectedTerrainId = (s: State) => s.sel.type === "land" && s.sel.id && terrainById(s.world, s.sel.id) ? s.sel.id : undefined
@@ -152,7 +172,7 @@ export function duplicateThing(id: string) {
 export function toggleLock(k: LockKey) { patch({ locks: state.locks.includes(k) ? state.locks.filter((x) => x !== k) : [...state.locks, k] }) }
 export function rollDice(only?: LockKey) {
   const w = roll(state.world, new Set(state.locks), only); lastAt = 0
-  state = { ...state, world: w, past: [...state.past.slice(-80), state.world], future: [], rolls: state.rolls + 1, sel: state.sel.type === "thing" ? { type: "sky" } : state.sel }; emit(); tap("dice")
+  state = { ...state, world: w, ...stepped("Rolled the dice"), rolls: state.rolls + 1, sel: state.sel.type === "thing" ? { type: "sky" } : state.sel }; emit(); tap("dice")
 }
 
 // ---------- links and the shelf of saved worlds ----------
@@ -163,7 +183,7 @@ export async function loadFromHash(): Promise<boolean> {
   const got = await readCode(m[1])
   if (!got.world) { clear(); notify(`${got.why} Here is a world to start from instead.`, { ms: 9000 }); return false }
   const w = await (await import("./text")).prepare(got.world)
-  w.remixOf = w.remixOf ?? w.name; state = { ...state, world: w, past: state.past.length ? [...state.past.slice(-80), state.world] : [], future: [], sel: { type: "sky" } }; emit(); tap("open"); clear()
+  w.remixOf = w.remixOf ?? w.name; state = { ...state, world: w, ...(state.past.length ? stepped("Opened a shared world") : { past: [], pastNames: [], nowName: "Opened a shared world", future: [], futureNames: [] }), sel: { type: "sky" } }; emit(); tap("open"); clear()
   if (got.note) notify(got.note); return true
 }
 // ---------- the timeline ----------

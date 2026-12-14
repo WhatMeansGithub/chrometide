@@ -20,6 +20,7 @@ import { FONTS, addCarved, addNeon, addRing, addWord, floatApart, loadCustomFont
 import { Color, Colors, Dial, Looks, Row, Section, Segmented } from "./fields"
 import { setSheet } from "./sheet"
 import { SoundPanel } from "./SoundPanel"
+import { ViewDot } from "./CameraBar"
 import { Tip } from "./Viewport"
 
 /** Put every thing in a row, a ring, or at one height. */
@@ -422,18 +423,6 @@ function TextSection({ t }: { t: Thing }) {
 }
 
 // ---------- camera ----------
-function ViewDot({ i, view }: { i: number; view: Camera | null }) {
-  const [src, setSrc] = React.useState<string>()
-  React.useEffect(() => { if (!view || !engine) { setSrc(undefined); return } const id = setTimeout(() => setSrc(engine!.thumb({ ...get().world, cam: view }, 96, 72)), 60); return () => clearTimeout(id) }, [view])
-  return (
-    <button title={view ? `View ${i + 1}: tap to go, Shift-tap to replace` : `Save this view in slot ${i + 1}`} aria-label={`View ${i + 1}`}
-      onClick={(e) => { if (!view || e.shiftKey) edit("view-save" + i, (w) => { w.views[i] = clone(w.cam) }); else edit("view-go" + i, (w) => { w.cam = clone(view) }) }}
-      onContextMenu={(e) => { e.preventDefault(); edit("view-clear" + i, (w) => { w.views[i] = null }) }}
-      className={cn("grid aspect-[4/3] place-items-center overflow-hidden rounded-md text-[11px] text-muted-foreground ring-1 ring-border transition-transform hover:scale-105", !view && "border border-dashed border-border ring-0")}>
-      {src ? <img src={src} alt="" className="size-full object-cover" /> : i + 1}
-    </button>
-  )
-}
 function CameraPanel() {
   const c = useApp((x) => x.world.cam), views = useApp((x) => x.world.views); const set = (label: string, fn: (k: Camera) => void) => edit("cam:" + label, (w) => fn(w.cam))
   return (<>
