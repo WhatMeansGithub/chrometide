@@ -1,3 +1,4 @@
+import { openProject, saveProject } from "@/project"
 import * as React from "react"
 
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar"
@@ -40,6 +41,8 @@ export function App() {
     const key = (e: KeyboardEvent) => {
       const el = document.activeElement as HTMLElement | null; const typing = !!el && (/INPUT|TEXTAREA|SELECT/.test(el.tagName) || el.isContentEditable)
       const mod = e.metaKey || e.ctrlKey, s = get()
+      if (mod && e.key.toLowerCase() === "s") { e.preventDefault(); void saveProject(e.shiftKey); return }
+      if (mod && e.key.toLowerCase() === "o") { e.preventDefault(); void openProject(); return }
       if (mod && e.key.toLowerCase() === "k") { e.preventDefault(); patch({ dialog: "find" }); return }
       if (mod && e.key.toLowerCase() === "z") { e.preventDefault(); if (e.shiftKey) redo(); else undo(); return }
       if (typing || s.dialog) return
