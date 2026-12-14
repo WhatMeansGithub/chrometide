@@ -1,6 +1,6 @@
 // Find anything: every look, shape, starting world and action, by typing a word.
 import { Command, CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command"
-import { KIND_LABEL, LANDS, MATERIALS, SEAS, SKIES, applySky, clone, seaFrom } from "@/engine/scene"
+import { PLANE_KINDS, KIND_LABEL, LANDS, MATERIALS, SEAS, SKIES, applySky, clone, seaFrom } from "@/engine/scene"
 import { WORLDS } from "@/engine/worlds"
 import { addTerrain, editTerrain, selectedTerrainId, edit, editThing, get, patch, redo, replaceWorld, rollDice, rollLandscape, saveToShelf, shareLink, undo, useApp } from "@/store"
 import { openEmbed } from "@/features/share"
@@ -8,7 +8,7 @@ import { openEmbed } from "@/features/share"
 import { pickCutout } from "@/io"
 import { FEATURES } from "@/features"
 
-import { ADDABLE, LIGHT_LABEL, LIGHT_TYPES, newLight, newThing } from "./Viewport"
+import { ADDABLE, LIGHT_LABEL, LIGHT_TYPES, newLight, newPlane, newThing } from "./Viewport"
 
 export function CommandBar() {
   const open = useApp((s) => s.dialog === "find"); const sel = useApp((s) => s.sel)
@@ -39,7 +39,7 @@ export function CommandBar() {
           <CommandItem onSelect={run(undo)}>Undo</CommandItem>
           <CommandItem onSelect={run(redo)}>Redo</CommandItem>
         </CommandGroup>
-        <CommandGroup heading="Add a thing">{ADDABLE.map((k) => <CommandItem key={k} onSelect={run(() => newThing(k))}>Add a {KIND_LABEL[k].toLowerCase()}</CommandItem>)}{LIGHT_TYPES.map((k) => <CommandItem key={k} onSelect={run(() => newLight(k))}>Add a {LIGHT_LABEL[k].toLowerCase()}</CommandItem>)}</CommandGroup>
+        <CommandGroup heading="Add a thing">{ADDABLE.map((k) => <CommandItem key={k} onSelect={run(() => newThing(k))}>Add a {KIND_LABEL[k].toLowerCase()}</CommandItem>)}{PLANE_KINDS.map((p) => <CommandItem key={p.id} onSelect={run(() => newPlane(p.id))}>Add a {p.label.toLowerCase()}</CommandItem>)}{LIGHT_TYPES.map((k) => <CommandItem key={k} onSelect={run(() => newLight(k))}>Add a {LIGHT_LABEL[k].toLowerCase()}</CommandItem>)}</CommandGroup>
         <CommandGroup heading="Sky">{SKIES.map((l) => <CommandItem key={l.name} onSelect={run(() => edit("sky-look", (w) => applySky(w.sky, l)))}>Sky: {l.name}</CommandItem>)}</CommandGroup>
         <CommandGroup heading="Sea & floor">{SEAS.map((l) => <CommandItem key={l.name} onSelect={run(() => edit("sea-look", (w) => { w.sea = seaFrom(l, { wave: w.sea.wave, grain: w.sea.grain }) }))}>Sea: {l.name}</CommandItem>)}</CommandGroup>
         <CommandGroup heading="Land">{LANDS.map((l) => <CommandItem key={l.name} onSelect={run(() => editTerrain(selectedTerrainId(get()), "look", t => Object.assign(t, { c1: l.c1, c2: l.c2, c3: l.c3, snow: l.snow, on: true })))}>Land: {l.name}</CommandItem>)}</CommandGroup>
