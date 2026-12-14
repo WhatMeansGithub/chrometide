@@ -71,6 +71,9 @@ that draws the picture line by line on a glowing 640×480 screen.
   lower, smooth and erode by hand, or turn any picture into land.
 - **3D lettering.** Seven typefaces or your own font file. Solid, outline or neon tube. Around a ring, up
   an arch, cut through a gold slab, raised as islands.
+- **A transform tool, several things at once, and anchors.** Arrows, rings and boxes appear on the picked thing to move,
+  turn and resize it (keys W, E, R; Q hides them). Ctrl or ⌘ click picks more things, Ctrl A picks them all, and they
+  move together. Line things up with another, space them evenly, or anchor one to another so it follows when moved.
 - **Dice with locks.** Keep the sky, roll everything else.
 - **Every world is a link.** Send it; whoever opens it can remix it.
 - **Timeline.** Set keys and every number and colour glides between them.

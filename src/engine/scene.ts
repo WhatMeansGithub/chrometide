@@ -41,6 +41,7 @@ export interface Thing {
   text?: TextSpec
   eq?: number // a meter bar: its height follows this band of the music, 0 (lowest) to 15
   light?: Light // only for kind "light"
+  parent?: string // the id of a thing this one is anchored to: it follows that thing when it is moved
   beam?: number // for glowing things: 0 lights all around, above 0 is a spotlight this many degrees wide, pointing down its own axis
 }
 /** A light, after the four kinds Bryce had. It shines down its own axis (the thing's -Y), like a spotlight beam. */
@@ -532,7 +533,13 @@ function tidyLand(x: unknown, keepSculpt = true): Land {
 }
 const tidyCam = (x: unknown): Camera => { const c = fit(camFrom(), x, true, ["pano"]); c.dist = numIn(c.dist, 16, 0.5, 2000); c.fov = numIn(c.fov, 55.5, 5, 170); if (obj(x).pano === true) c.pano = true; return c }
 const tidyTitle = (x: unknown): Title | undefined => { if (!x || typeof x !== "object") return undefined; const t = fit(titleFrom(""), x); t.text = t.text.slice(0, 60); t.mat = tidyMat(obj(x).mat); return t }
-const tidyThings = (x: unknown) => { const ids = new Set<string>(); return (Array.isArray(x) ? x.slice(0, MAX_THINGS * 4) : []).map((t) => tidyThing(t, ids)).filter((t): t is Thing => !!t).slice(0, MAX_THINGS) }
+const tidyThings = (x: unknown) => {
+  const ids = new Set<string>(), list = (Array.isArray(x) ? x.slice(0, MAX_THINGS * 4) : []).map((t) => tidyThing(t, ids)).filter((t): t is Thing => !!t).slice(0, MAX_THINGS)
+  const byId = new Map(list.map((t) => [t.id, t])) // an anchor must be to a thing that is there, and never round in a circle
+  for (const t of list) { if (typeof t.parent !== "string" || !byId.has(t.parent) || t.parent === t.id) { delete t.parent; continue }
+    const seen = new Set([t.id]); for (let at: string | undefined = t.parent; at; at = byId.get(at)?.parent) { if (seen.has(at)) { delete t.parent; break } seen.add(at) } }
+  return list
+}
 
 /** Any value at all in, a world the app can safely show out. */
 export function tidyWorld(x: unknown): World {

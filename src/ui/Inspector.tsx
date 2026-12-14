@@ -1,6 +1,6 @@
 // The right-hand panel: every dial for whatever is selected.
 import * as React from "react"
-import { Dices, Eraser, Link2, RotateCcw, Trash2, X } from "lucide-react"
+import { Anchor, Dices, Eraser, Link2, RotateCcw, Trash2, X } from "lucide-react"
 
 import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
@@ -12,7 +12,7 @@ import {
   type Camera, type Kind, type LockKey, type Material, type Thing, type Vec3, type World, FRAMES, KINDS, KIND_LABEL, LANDS, MATERIALS, SEAS, SEA_KINDS, SKIES, TEXTURES,
   applySky, camFrom, clone, mat, newId, seaFrom, skyFrom, thing, FALLOFFS, LIGHT_TYPES, type Light, type LightType, lightSpec,
 } from "@/engine/scene"
-import { rollTerrain, addTerrain, editTerrain, removeTerrain, selectedTerrainId, terrainById, edit, editThing, engine, get, patch, previewMoves, removeThing, rollDice, selectedThing, useApp } from "@/store"
+import { rollTerrain, addTerrain, editTerrain, removeTerrain, selectedTerrainId, terrainById, edit, editThing, engine, get, patch, previewMoves, removeThing, rollDice, selectedThing, useApp, alignThings, anchorThings, distributeThings, removeThings, selectedIds, wouldLoop } from "@/store"
 
 import { exportHeightmap, photoToLand, pickFile, setPicture } from "@/io"
 import { FONTS, addCarved, addNeon, addRing, addWord, floatApart, loadCustomFont, refit, setMotion, splitLetters, writeOnLand } from "@/text"
@@ -40,8 +40,8 @@ const grad = (a: string, b: string) => `linear-gradient(${a}, ${b})`
 const TITLES = { sky: "Sky", sea: "Sea & floor", land: "Land", title: "Lettering", camera: "Camera", picture: "Picture", thing: "Thing", sound: "Sound" }
 
 export function Inspector() {
-  const sel = useApp((s) => s.sel), thingName = useApp((s) => selectedThing(s)?.name)
-  const title = sel.type === "thing" ? thingName || "Thing" : TITLES[sel.type]
+  const sel = useApp((s) => s.sel), thingName = useApp((s) => selectedThing(s)?.name), picks = useApp((s) => selectedIds(s).join()).split(",").filter(Boolean)
+  const title = sel.type === "thing" ? (picks.length > 1 ? `${picks.length} things` : thingName || "Thing") : TITLES[sel.type]
   return (
     <aside className="glass-panel flex h-full min-h-0 w-full flex-col overflow-hidden rounded-lg" aria-label="Inspector" data-testid="inspector">
       <header className="flex h-10 shrink-0 items-center justify-between gap-2 border-b border-border/60 px-3">
@@ -58,7 +58,7 @@ export function Inspector() {
         {sel.type === "sky" && <SkyPanel />}
         {sel.type === "sea" && <SeaPanel />}
         {sel.type === "land" && <LandPanel />}
-        {sel.type === "thing" && <ThingPanel />}
+        {sel.type === "thing" && (picks.length > 1 ? <MultiPanel ids={picks} /> : <ThingPanel />)}
         {sel.type === "title" && <TitlePanel />}
         {sel.type === "camera" && <CameraPanel />}
         {sel.type === "picture" && <PicturePanel />}
@@ -277,6 +277,7 @@ function ThingPanel() {
     </>}
     {t.mat.glow > 0 && <Section title="Light"><Dial label="Spotlight" value={t.beam ?? 0} max={140} step={1} unit="°" onChange={(v) => set("beam", (k) => { k.beam = v })} />
       <p className="text-[11.5px] text-muted-foreground">At 0 it shines all around. Above 0 it is a beam pointing down the shape's own axis; use Tilt and Roll to aim it.</p></Section>}
+    <AlignSection ids={[t.id]} main={t} />
     <Section title="Arrange">
       <div className="flex flex-wrap gap-1.5">
         <Button variant="glass" size="xs" onClick={() => set("cx", (k) => { k.pos[0] = 0 })}>Centre across</Button><Button variant="glass" size="xs" onClick={() => set("cz", (k) => { k.pos[2] = 0 })}>Centre in depth</Button>
@@ -285,6 +286,46 @@ function ThingPanel() {
       </div>
     </Section>
     <Section title="In loops"><Dial label="Bob" value={t.bob ?? 0} max={1.5} onChange={(v) => set("bob", (k) => { k.bob = v })} /><Dial label="Spin" value={t.spin ?? 0} min={-2} max={2} step={1} onChange={(v) => set("spin", (k) => { k.spin = v })} /></Section>
+  </>)
+}
+
+// ---------- lining things up, and anchoring them ----------
+/** The ways to line a thing up with another: each moves the first to meet the second. */
+const ALIGNS: { label: string; hint: string; fn: (t: Thing, r: Thing) => void }[][] = [
+  [{ label: "Centre across", hint: "Same middle, left to right", fn: (t, r) => { t.pos[0] = r.pos[0] } }, { label: "Centre up", hint: "Same middle, bottom to top", fn: (t, r) => { t.pos[1] = r.pos[1] } }, { label: "Centre in depth", hint: "Same middle, near to far", fn: (t, r) => { t.pos[2] = r.pos[2] } }],
+  [{ label: "Left edges", hint: "Left sides in line", fn: (t, r) => { t.pos[0] = r.pos[0] - r.size[0] + t.size[0] } }, { label: "Right edges", hint: "Right sides in line", fn: (t, r) => { t.pos[0] = r.pos[0] + r.size[0] - t.size[0] } },
+    { label: "Back edges", hint: "Far sides in line", fn: (t, r) => { t.pos[2] = r.pos[2] - r.size[2] + t.size[2] } }, { label: "Front edges", hint: "Near sides in line", fn: (t, r) => { t.pos[2] = r.pos[2] + r.size[2] - t.size[2] } }],
+  [{ label: "Bottoms", hint: "Bottoms in line", fn: (t, r) => { t.pos[1] = r.pos[1] - r.size[1] + t.size[1] } }, { label: "Tops", hint: "Tops in line", fn: (t, r) => { t.pos[1] = r.pos[1] + r.size[1] - t.size[1] } },
+    { label: "Sit on top", hint: "Rest it on top of the other", fn: (t, r) => { t.pos[1] = r.pos[1] + r.size[1] + t.size[1] } }, { label: "Hang below", hint: "Hang it under the other", fn: (t, r) => { t.pos[1] = r.pos[1] - r.size[1] - t.size[1] } }],
+]
+/** Line up and anchor: with one thing picked, against any other thing; with several, against the main one (the last picked). */
+function AlignSection({ ids, main }: { ids: string[]; main: Thing }) {
+  const things = useApp((s) => s.world.things), [refId, setRefId] = React.useState(""), others = things.filter((t) => !ids.includes(t.id))
+  const many = ids.length > 1, ref = many ? main : others.find((t) => t.id === refId) ?? others.find((t) => t.id === main.parent) ?? others[0]
+  const targets = many ? ids.filter((i) => i !== main.id) : ids, anchored = targets.length > 0 && targets.every((i) => things.find((t) => t.id === i)?.parent === ref?.id)
+  const w = useApp((s) => s.world)
+  if (!ref) return <Section title="Line up & anchor"><p className="text-[11.5px] text-muted-foreground">Add another thing to line this one up with it, or to anchor them together.</p></Section>
+  const canAnchor = targets.some((i) => !wouldLoop(w, i, ref.id) && i !== ref.id)
+  return (
+    <Section title={many ? `Line up ${targets.length} with ${main.name}` : "Line up & anchor"}>
+      {!many && <Row label="With"><select value={ref.id} onChange={(e) => setRefId(e.target.value)} aria-label="Line up with" data-testid="align-ref" className="h-6 min-w-0 flex-1 rounded-sm bg-muted/60 px-1.5 text-[12px] outline-none">{others.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select></Row>}
+      {ALIGNS.map((row, i) => <div key={i} className="flex flex-wrap gap-1.5">{row.map((a) => <Tip key={a.label} label={a.hint}><Button variant="glass" size="xs" onClick={() => alignThings(targets, ref.id, a.fn)}>{a.label}</Button></Tip>)}</div>)}
+      {many && ids.length > 2 && <div className="flex flex-wrap items-center gap-1.5"><span className="text-[12px] text-muted-foreground">Space evenly</span>{(["across", "up", "in depth"] as const).map((n, i) => <Button key={n} variant="glass" size="xs" onClick={() => distributeThings(ids, i as 0 | 1 | 2)}>{n}</Button>)}</div>}
+      <div className="flex flex-wrap items-center gap-1.5">
+        <Button variant={anchored ? "glass" : "ghost"} size="xs" disabled={!anchored && !canAnchor} aria-pressed={anchored} data-testid="anchor" onClick={() => anchorThings(targets, anchored ? undefined : ref.id)}><Anchor /> {anchored ? `Anchored to ${ref.name}: let go` : `Anchor to ${ref.name}`}</Button>
+      </div>
+      <p className="text-[11.5px] text-muted-foreground">An anchored thing follows {many ? "the main one" : "the other"} when it is moved. It keeps its own turn and size.</p>
+    </Section>)
+}
+/** The panel when several things are picked together. */
+function MultiPanel({ ids }: { ids: string[] }) {
+  const main = useApp(selectedThing)
+  if (!main) return null
+  return (<>
+    <Section title={`${ids.length} things picked`} action={<Button variant="ghost" size="xs" onClick={() => removeThings(ids)}><Trash2 /> Remove all</Button>}>
+      <p className="text-[12px] text-muted-foreground">Drag any of them, or an arrow, to move them all. Ctrl or ⌘ click adds a thing or takes one out; Ctrl A picks everything. <b className="font-medium text-foreground/80">{main.name}</b> is the main one.</p>
+    </Section>
+    <AlignSection ids={ids} main={main} />
   </>)
 }
 
@@ -317,6 +358,7 @@ function LightPanel({ t }: { t: Thing }) {
         <Dial label="Tilt" value={t.rot[1]} min={-180} max={180} step={1} unit="°" onChange={(v) => set("r1", (k) => { k.rot[1] = v })} />
         <Dial label="Roll" value={t.rot[2]} min={-180} max={180} step={1} unit="°" onChange={(v) => set("r2", (k) => { k.rot[2] = v })} /></>}
     </Section>
+    <AlignSection ids={[t.id]} main={t} />
   </>)
 }
 
