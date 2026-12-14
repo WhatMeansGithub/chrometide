@@ -93,7 +93,7 @@ export class Engine {
   private dirty = true; private lastChange = 0; private moving = false
   private stage = 0; private sample = 0; private scan = 0; private rows = 48; private target = 16
   private raf = 0; private lastTick = 0; private paused = false
-  private selected: string | null = null; private showWires = true
+  private selected: string | null = null; private alsoSelected = new Set<string>(); private showWires = true
   /** the transform tool: drawn on the thing it is set on, in the world's own axes */
   private gizmo: { mode: GizmoMode; center: [number, number, number]; rot: [number, number, number]; hot: Handle | null } | null = null
   private gizmoGroup = new THREE.Group(); private gizmoKey = ""
@@ -195,7 +195,8 @@ export class Engine {
   }
   setQuality(samples: number) { this.target = samples; this.status() }
   setWorld(w: World, opts: { soft?: boolean } = {}) { this.world = w; this.touch(opts.soft) }
-  setSelected(id: string | null) { this.selected = id }
+  /** The main thing picked, and every other thing picked with it: all of them show their outline. */
+  setSelected(id: string | null, all: string[] = id ? [id] : []) { this.selected = id; this.alsoSelected = new Set(all) }
   setWires(on: boolean) { this.showWires = on }
   setGizmo(g: { mode: GizmoMode; center: [number, number, number]; rot: [number, number, number]; hot: Handle | null } | null) { this.gizmo = g && g.mode !== "off" ? g : null; this.touch(true) }
   /** The view, for the transform tool to find handles in the picture. */
@@ -412,13 +413,13 @@ export class Engine {
     const w = this.world; if (!w || w.cam.pano || this.live) return
     const all = this.showWires && this.stage < 3 && this.sample === 0 && this.moving
     const want = new Set<string>()
-    for (const t of w.things) { if (t.hidden) continue; const lit = t.kind === "light"; if (!(all || t.id === this.selected || (lit && this.showWires))) continue; want.add(t.id)
+    for (const t of w.things) { if (t.hidden) continue; const lit = t.kind === "light"; if (!(all || this.alsoSelected.has(t.id) || (lit && this.showWires))) continue; want.add(t.id)
       let l = this.wires.get(t.id); const dial = SHAPE_BY_ID[t.kind]?.dial ? Math.round(num(t.round, 0.5, 0, 1) * 50) / 50 : 0, key = lit ? `light:${t.light?.type}` : `${t.kind}:${dial}` // a shape with a dial is outlined as dialled
       if (!l || l.userData.key !== key) { if (l) { this.wireScene.remove(l); l.geometry.dispose(); (l.material as THREE.Material).dispose() }
         l = new THREE.LineSegments(lit ? (LIGHT_WIRE[t.light?.type ?? "radial"] ?? LIGHT_WIRE.radial)() : (WIRE[t.kind] ?? WIRE.sphere)(dial), new THREE.LineBasicMaterial({ transparent: true, depthTest: false })); l.userData.key = key; this.wires.set(t.id, l); this.wireScene.add(l) }
       l.position.set(...t.pos); if (lit) { const k = t.light?.type === "area" ? 1 : 0.35; l.scale.set(t.light?.type === "area" ? t.size[0] : k, k, t.light?.type === "area" ? t.size[2] : k) } else l.scale.set(...t.size); l.rotation.set(THREE.MathUtils.degToRad(t.rot[1]), THREE.MathUtils.degToRad(t.rot[0]), THREE.MathUtils.degToRad(t.rot[2]), "YXZ")
-      const mat = l.material as THREE.LineBasicMaterial; const sel = t.id === this.selected
-      mat.color.set(sel ? (t.role === "cut" ? 0xff7a5c : 0xffffff) : lit ? 0xffd27a : 0x9fe8ff); mat.opacity = sel ? 0.95 : lit ? 0.7 : 0.45; l.visible = true }
+      const mat = l.material as THREE.LineBasicMaterial; const main = t.id === this.selected, sel = main || this.alsoSelected.has(t.id)
+      mat.color.set(sel ? (t.role === "cut" ? 0xff7a5c : main ? 0xffffff : 0xffe08a) : lit ? 0xffd27a : 0x9fe8ff); mat.opacity = sel ? 0.95 : lit ? 0.7 : 0.45; l.visible = true }
     for (const [id, l] of this.wires) if (!want.has(id)) { l.visible = false; if (!w.things.some((t) => t.id === id)) { this.wireScene.remove(l); l.geometry.dispose(); (l.material as THREE.Material).dispose(); this.wires.delete(id) } }
     if (!want.size && !this.gizmo) { this.wireScene.remove(this.gizmoGroup); return }
     this.syncWireCam(); const c = this.wireCam

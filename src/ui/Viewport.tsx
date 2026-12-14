@@ -110,7 +110,8 @@ export function Viewport() {
     raf = requestAnimationFrame(tick); return () => { cancelAnimationFrame(raf); e.live = false; e.time = 0; e.setWorld(get().world) }
   }, [sounding])
   React.useEffect(() => { engine?.setQuality(QUALITY[quality].samples) }, [quality])
-  React.useEffect(() => { engine?.setSelected(sel.type === "thing" ? sel.id : null); engine?.touch(true) }, [sel])
+  const pickKey = useApp((s) => selectedIds(s).join())
+  React.useEffect(() => { engine?.setSelected(sel.type === "thing" ? sel.id : null, pickKey ? pickKey.split(",") : []); engine?.touch(true) }, [sel, pickKey]) // every picked thing is outlined; the main one in white, the rest in gold
   React.useEffect(() => { engine?.setWires(wires) }, [wires])
   const phase = useApp((s) => s.phase)
   React.useEffect(() => { if (engine) { engine.livePhase = phase; engine.touch() } }, [phase])
