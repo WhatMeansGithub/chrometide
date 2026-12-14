@@ -9,9 +9,10 @@ export type Vec3 = [number, number, number]
 const BUILT_IN_KINDS = ["sphere", "box", "pyramid", "cylinder", "cone", "torus", "disc", "stone", "blob", "tree", "pine", "crag", "model", "text"] as const
 // the shapes in src/engine/shapes come after the built-in kinds, so the built-in numbers never move
 export type Kind = (typeof BUILT_IN_KINDS)[number] | (string & {})
-export const KINDS: readonly Kind[] = [...BUILT_IN_KINDS, ...SHAPES.map((s) => s.id), "cutout"]
+// "light" is not drawn as a shape: it is a lamp the ray tracer lights the world with (see Light below)
+export const KINDS: readonly Kind[] = [...BUILT_IN_KINDS, ...SHAPES.map((s) => s.id), "cutout", "light"]
 export const KIND_LABEL: Record<Kind, string> = {
-  cutout: "PNG cutout", sphere: "Sphere", box: "Box", pyramid: "Pyramid", cylinder: "Cylinder", cone: "Cone", torus: "Ring",
+  cutout: "PNG cutout", light: "Light", sphere: "Sphere", box: "Box", pyramid: "Pyramid", cylinder: "Cylinder", cone: "Cone", torus: "Ring",
   disc: "Disc", stone: "Stone", blob: "Blob", tree: "Tree", pine: "Pine", crag: "Floating rock", model: "Imported model", text: "Lettering",
   ...Object.fromEntries(SHAPES.map((s) => [s.id, s.label])),
 }
@@ -39,7 +40,30 @@ export interface Thing {
   bob?: number; spin?: number // used by loops
   text?: TextSpec
   eq?: number // a meter bar: its height follows this band of the music, 0 (lowest) to 15
+  light?: Light // only for kind "light"
   beam?: number // for glowing things: 0 lights all around, above 0 is a spotlight this many degrees wide, pointing down its own axis
+}
+/** A light, after the four kinds Bryce had. It shines down its own axis (the thing's -Y), like a spotlight beam. */
+export const LIGHT_TYPES = ["radial", "spot", "parallel", "area"] as const
+export type LightType = (typeof LIGHT_TYPES)[number]
+export const LIGHT_LABEL: Record<LightType, string> = { radial: "Radial light", spot: "Spot light", parallel: "Parallel light", area: "Area light" }
+export const FALLOFFS = ["none", "linear", "square"] as const
+export type Falloff = (typeof FALLOFFS)[number]
+export interface Light {
+  type: LightType
+  power: number // brightness, 0 to 10
+  angle: number // spot: the cone's width in degrees
+  edge: number // spot: how soft the cone's rim is, 0 to 1
+  soft: number // soft shadows: radial and spot light from a ball this wide; parallel light spreads this much; area light uses its size
+  falloff: Falloff // how light fades with distance (parallel light never fades)
+}
+export const MAX_LIGHTS = 8 // lamps the ray tracer lights with, lights and glowing things together (MAXL in shader.ts)
+export const lightSpec = (type: LightType, o: Partial<Light> = {}): Light => ({ type, power: type === "parallel" ? 0.8 : 1.5, angle: 40, edge: 0.3, soft: type === "parallel" ? 0 : 0.15, falloff: type === "parallel" ? "none" : "square", ...o })
+/** A new light of the given kind at pos, pointing straight down (parallel light comes in at a slant). */
+export function lightThing(type: LightType, pos: Vec3, o: Partial<Light> = {}): Thing {
+  const size: Vec3 = type === "area" ? [1.5, 0.05, 1] : [0.35, 0.35, 0.35]
+  const m = { ...MATERIALS[0], name: "Light", color: "#fff4e0", texture: "none" as Texture }
+  return thing("light", pos, size, m, { name: LIGHT_LABEL[type], round: 0, rot: type === "parallel" ? [30, 40, 0] : [0, 0, 0], light: lightSpec(type, o) })
 }
 export interface TextSpec {
   str: string; font: string
@@ -481,7 +505,7 @@ function tidyMat(x: unknown): Material {
 }
 function tidyThing(x: unknown, ids: Set<string>): Thing | null {
   const src = obj(x); if (!KINDS.includes(src.kind)) return null
-  const base = thing(src.kind, [0, 2, 0], 1, MATERIALS[0]), t = fit(base, src, true, ["text", "hidden", "bob", "spin", "beam", "eq"])
+  const base = thing(src.kind, [0, 2, 0], 1, MATERIALS[0]), t = fit(base, src, true, ["text", "light", "hidden", "bob", "spin", "beam", "eq"])
   t.kind = src.kind; t.role = oneOf(t.role, ROLES, "solid"); t.group = Math.round(numIn(t.group, 0, 0, 3)); t.name = t.name.slice(0, 60); t.mat = tidyMat(src.mat)
   t.size = t.size.map((n) => numIn(n, 1, 0.01, 500)) as Vec3; t.round = numIn(t.round, base.round, 0, 1)
   t.id = t.id.slice(0, 40); if (!t.id || ids.has(t.id)) t.id = newId(); ids.add(t.id)
@@ -491,6 +515,9 @@ function tidyThing(x: unknown, ids: Set<string>): Thing | null {
     ts.str = ts.str.slice(0, 120); ts.font = ts.font.slice(0, 24); ts.style = oneOf(ts.style, ["solid", "outline", "tube"] as const, "solid"); ts.edge = oneOf(ts.edge, ["round", "chisel", "sharp"] as const, "round")
     if (st.motion !== undefined) ts.motion = oneOf(st.motion, ["none", "rise", "wave"] as const, "none"); if (typeof st.order === "number" && isFinite(st.order)) ts.order = Math.round(numIn(st.order, 0, 0, 100))
     t.text = ts }
+  if (t.kind === "light") { const ls = obj(src.light), type = oneOf(ls.type, LIGHT_TYPES, "radial"), l = fit(lightSpec(type), ls, false)
+    l.type = type; l.falloff = oneOf(l.falloff, FALLOFFS, "square"); l.power = numIn(l.power, 1.5, 0, 10); l.angle = numIn(l.angle, 40, 1, 170); l.edge = numIn(l.edge, 0.3, 0, 1); l.soft = numIn(l.soft, 0.15, 0, 5)
+    t.light = l }
   return t
 }
 const tidySky = (x: unknown): Sky => { const s = fit(skyFrom(SKIES[0]), x, true, ["rays", "comet"]); sometimes(s as any, obj(x), ["rays", "comet"], 0, 5); return s }

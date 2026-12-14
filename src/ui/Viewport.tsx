@@ -2,7 +2,7 @@
 // push the land up and down.
 import * as React from "react"
 import * as THREE from "three"
-import { Paintbrush, ImagePlus, Box, Boxes, Type, Circle, Cone, Copy, Cylinder, Dices, Diamond, Donut, Droplet, Hand, Lock, LockOpen, Mountain, Plus, Scissors, SlidersHorizontal, Sparkles, Trash2, TreeDeciduous, TreePine, Triangle, ArrowDownToLine, Disc, X } from "lucide-react"
+import { Paintbrush, ImagePlus, Box, Boxes, Type, Circle, Cone, Copy, Cylinder, Dices, Diamond, Donut, Droplet, Hand, Lock, LockOpen, Mountain, Plus, Scissors, SlidersHorizontal, Sparkles, Trash2, TreeDeciduous, TreePine, Triangle, ArrowDownToLine, Disc, X, Lightbulb, Flashlight, SunDim, RectangleHorizontal } from "lucide-react"
 
 import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
@@ -12,7 +12,8 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { nowLevels } from "@/audio"
 import { Engine, GRID, QUALITY } from "@/engine/engine"
 import { react } from "@/sound"
-import { clone, MAX_THINGS, newId, type Kind, type LockKey, type Vec3, KINDS, KIND_LABEL, mat, thing } from "@/engine/scene"
+import { clone, MAX_THINGS, MAX_LIGHTS, newId, type Kind, type LightType, type LockKey, type Vec3, KINDS, KIND_LABEL, LIGHT_LABEL, LIGHT_TYPES, lightThing, mat, thing } from "@/engine/scene"
+import { notify } from "@/notice"
 import { pickCutout } from "@/io"
 import { WordBox } from "@/features/word-world"
 import { SHAPE_BY_ID, SHAPES } from "@/engine/shapes"
@@ -22,10 +23,18 @@ import { addTerrain, selectedTerrainId, editTerrain, addThing, duplicateThing, e
 import { WELCOME_KEY, toggleSheet, useSheet } from "./sheet"
 
 export const KIND_ICON: Record<Kind, React.ComponentType<{ className?: string }>> = {
-  cutout: ImagePlus, sphere: Circle, box: Box, pyramid: Triangle, cylinder: Cylinder, cone: Cone, torus: Donut, disc: Disc, stone: Diamond, blob: Droplet, tree: TreeDeciduous, pine: TreePine, crag: Mountain, model: Boxes, text: Type,
+  cutout: ImagePlus, sphere: Circle, box: Box, pyramid: Triangle, cylinder: Cylinder, cone: Cone, torus: Donut, disc: Disc, stone: Diamond, blob: Droplet, tree: TreeDeciduous, pine: TreePine, crag: Mountain, model: Boxes, text: Type, light: Lightbulb,
   ...Object.fromEntries(SHAPES.map((s) => [s.id, s.icon])),
 }
-export const ADDABLE = KINDS.filter((k) => k !== "model" && k !== "text" && k !== "cutout")
+export const ADDABLE = KINDS.filter((k) => k !== "model" && k !== "text" && k !== "cutout" && k !== "light")
+export const LIGHT_ICON: Record<LightType, React.ComponentType<{ className?: string }>> = { radial: Lightbulb, spot: Flashlight, parallel: SunDim, area: RectangleHorizontal }
+export { LIGHT_LABEL, LIGHT_TYPES }
+/** Add a light of a kind, above what the camera looks at. */
+export function newLight(type: LightType) {
+  const w = get().world, c = w.cam.target, lamps = w.things.filter((t) => (t.kind === "light" || (t.mat.glow > 0 && t.role === "solid" && t.kind !== "cutout")) && !t.hidden).length
+  if (lamps >= MAX_LIGHTS) notify(`Up to ${MAX_LIGHTS} lights and glowing things light a world. This one is added, but it stays dark until one is removed or hidden.`)
+  addThing(lightThing(type, [c[0] + (Math.random() - 0.5) * 2, Math.max(4, c[1] + 4), c[2] + (Math.random() - 0.5) * 2]))
+}
 const LOCKS: { key: LockKey; label: string }[] = [{ key: "sky", label: "Sky" }, { key: "sea", label: "Sea" }, { key: "land", label: "Land" }, { key: "things", label: "Things" }, { key: "camera", label: "Camera" }]
 
 export function newThing(kind: Kind) {
@@ -239,6 +248,8 @@ export function Viewport() {
             <DropdownMenuContent side="top" align="start" className="max-h-[min(30rem,70dvh)] w-48">
               <DropdownMenuItem data-testid="add-cutout" onClick={() => void pickCutout()}><ImagePlus className="size-4" /> Add cutout…</DropdownMenuItem>
               {ADDABLE.map((k) => { const I = KIND_ICON[k]; return <DropdownMenuItem key={k} onClick={() => newThing(k)}><I className="size-4" /> {KIND_LABEL[k]}</DropdownMenuItem> })}
+              <DropdownMenuSeparator />
+              {LIGHT_TYPES.map((k) => { const I = LIGHT_ICON[k]; return <DropdownMenuItem key={k} data-testid={`add-light-${k}`} onClick={() => newLight(k)}><I className="size-4" /> {LIGHT_LABEL[k]}</DropdownMenuItem> })}
               <DropdownMenuSeparator />
               <DropdownMenuItem data-testid="add-terrain" onClick={addTerrain}><Mountain className="size-4" /> Add terrain</DropdownMenuItem>
               <DropdownMenuItem onClick={toggleIsland}><Mountain className="size-4" /> {world.land.on ? "Island (take it away)" : "An island"}</DropdownMenuItem>

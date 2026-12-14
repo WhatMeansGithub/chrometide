@@ -10,7 +10,7 @@ import { QUALITY } from "@/engine/engine"
 import { SHAPE_BY_ID } from "@/engine/shapes"
 import {
   type Camera, type Kind, type LockKey, type Material, type Thing, type Vec3, type World, FRAMES, KINDS, KIND_LABEL, LANDS, MATERIALS, SEAS, SEA_KINDS, SKIES, TEXTURES,
-  applySky, camFrom, clone, mat, newId, seaFrom, skyFrom, thing,
+  applySky, camFrom, clone, mat, newId, seaFrom, skyFrom, thing, FALLOFFS, LIGHT_TYPES, type Light, type LightType, lightSpec,
 } from "@/engine/scene"
 import { rollTerrain, addTerrain, editTerrain, removeTerrain, selectedTerrainId, terrainById, edit, editThing, engine, get, patch, previewMoves, removeThing, rollDice, selectedThing, useApp } from "@/store"
 
@@ -243,6 +243,7 @@ function Vec({ label, value, onChange, step = 0.1, min = -200, max = 200 }: { la
 function ThingPanel() {
   const t = useApp(selectedThing); const [linked, setLinked] = React.useState(true)
   if (!t) return <p className="p-4 text-[12.5px] text-muted-foreground">Tap a thing in the picture or in the list.</p>
+  if (t.kind === "light") return <LightPanel t={t} />
   const set = (label: string, fn: (k: Thing) => void) => editThing(t.id, label, fn)
   const repeat = (ring: boolean) => edit("repeat" + t.id, (w) => { const n = 5; for (let i = 1; i <= n; i++) { const c = clone(t); c.id = newId(); c.name = `${t.name} ${i + 1}`
     if (ring) { const a = (i / (n + 1)) * Math.PI * 2, r = Math.hypot(t.pos[0], t.pos[2]) || 4, a0 = Math.atan2(t.pos[2], t.pos[0]); c.pos = [Math.cos(a0 + a) * r, t.pos[1], Math.sin(a0 + a) * r]; c.rot = [t.rot[0] - (a * 180) / Math.PI, t.rot[1], t.rot[2]] }
@@ -253,7 +254,7 @@ function ThingPanel() {
     <Section title="Shape" action={<Button variant="ghost" size="xs" onClick={() => removeThing(t.id)}><Trash2 /> Remove</Button>}>
       <Input value={t.name} onChange={(e) => set("name", (k) => { k.name = e.target.value.slice(0, 40) })} className="h-7 text-[12.5px]" aria-label="Name" />
       {t.kind === "cutout" && <p className="text-[11.5px] text-muted-foreground">One PNG per world. Its copies share the image. Share links include the PNG.</p>}
-      {t.kind !== "cutout" && t.kind !== "text" && t.kind !== "model" && <Row label="Kind"><select value={t.kind} onChange={(e) => set("kind", (k) => { k.kind = e.target.value as Kind })} className="h-6 rounded-sm bg-muted/60 px-1.5 text-[12px] outline-none">{KINDS.filter((k) => k !== "cutout" && k !== "text" && k !== "model").map((k) => <option key={k} value={k}>{KIND_LABEL[k]}</option>)}</select></Row>}
+      {t.kind !== "cutout" && t.kind !== "text" && t.kind !== "model" && <Row label="Kind"><select value={t.kind} onChange={(e) => set("kind", (k) => { k.kind = e.target.value as Kind })} className="h-6 rounded-sm bg-muted/60 px-1.5 text-[12px] outline-none">{KINDS.filter((k) => k !== "cutout" && k !== "text" && k !== "model" && k !== "light").map((k) => <option key={k} value={k}>{KIND_LABEL[k]}</option>)}</select></Row>}
       {(t.kind === "box" || t.kind === "torus" || t.kind === "stone") && <Dial label={t.kind === "box" ? "Round edges" : t.kind === "torus" ? "Thickness" : "Shape"} value={t.round} min={t.kind === "box" ? 0 : 0.05} max={t.kind === "box" ? 0.5 : 1} onChange={(v) => set("round", (k) => { k.round = v })} />}
       {SHAPE_BY_ID[t.kind]?.dial && <Dial label={SHAPE_BY_ID[t.kind]!.dial!.label} value={t.round} onChange={(v) => set("round", (k) => { k.round = v })} />}
     </Section>
@@ -284,6 +285,38 @@ function ThingPanel() {
       </div>
     </Section>
     <Section title="In loops"><Dial label="Bob" value={t.bob ?? 0} max={1.5} onChange={(v) => set("bob", (k) => { k.bob = v })} /><Dial label="Spin" value={t.spin ?? 0} min={-2} max={2} step={1} onChange={(v) => set("spin", (k) => { k.spin = v })} /></Section>
+  </>)
+}
+
+// ---------- a light ----------
+const LIGHT_NOTE: Record<LightType, string> = {
+  radial: "Shines all around from one point, like a bare bulb.",
+  spot: "A cone of light down its own axis. Use Turn, Tilt and Roll to aim it.",
+  parallel: "Light from far away, all in one direction, like a second sun. Where it sits does not matter, only which way it points.",
+  area: "A glowing panel that shines from one face. Bigger panels give softer shadows.",
+}
+function LightPanel({ t }: { t: Thing }) {
+  const L = t.light ?? lightSpec("radial"), set = (label: string, fn: (k: Thing) => void) => editThing(t.id, label, fn)
+  const setL = (label: string, fn: (l: Light) => void) => set("light:" + label, (k) => { k.light ??= lightSpec("radial"); fn(k.light) })
+  return (<>
+    <Section title="Light" action={<Button variant="ghost" size="xs" onClick={() => removeThing(t.id)}><Trash2 /> Remove</Button>}>
+      <Input value={t.name} onChange={(e) => set("name", (k) => { k.name = e.target.value.slice(0, 40) })} className="h-7 text-[12.5px]" aria-label="Name" />
+      <Segmented label="Kind of light" value={L.type} options={LIGHT_TYPES.map((v) => ({ value: v, label: v }))} onChange={(v) => setL("type", (l) => { l.type = v; if (v === "parallel") l.falloff = "none" })} />
+      <p className="text-[11.5px] text-muted-foreground">{LIGHT_NOTE[L.type]}</p>
+      <Color label="Colour" value={t.mat.color} onChange={(v) => set("light:color", (k) => { k.mat.color = v })} />
+      <Dial label="Brightness" value={L.power} max={10} step={0.05} onChange={(v) => setL("power", (l) => { l.power = v })} />
+      {L.type !== "parallel" && <Row label="Fades"><Segmented label="Fades" value={L.falloff} options={FALLOFFS.map((v) => ({ value: v, label: v === "square" ? "naturally" : v === "none" ? "never" : "slowly" }))} onChange={(v) => setL("falloff", (l) => { l.falloff = v })} /></Row>}
+      {L.type === "spot" && <><Dial label="Cone width" value={L.angle} min={1} max={170} step={1} unit="°" onChange={(v) => setL("angle", (l) => { l.angle = v })} /><Dial label="Soft rim" value={L.edge} onChange={(v) => setL("edge", (l) => { l.edge = v })} /></>}
+      {L.type === "area" ? <><Dial label="Width" value={t.size[0]} min={0.1} max={20} onChange={(v) => set("size", (k) => { k.size[0] = v })} /><Dial label="Depth" value={t.size[2]} min={0.1} max={20} onChange={(v) => set("size", (k) => { k.size[2] = v })} /></>
+        : <Dial label="Soft shadows" value={L.soft} max={L.type === "parallel" ? 0.5 : 2} step={0.01} onChange={(v) => setL("soft", (l) => { l.soft = v })} />}
+    </Section>
+    <Section title="Place">
+      {L.type !== "parallel" && <Vec label="Position" value={t.pos} onChange={(v) => set("pos", (k) => { k.pos = v })} />}
+      {L.type !== "radial" && <>
+        <Dial label="Turn" value={t.rot[0]} min={-180} max={180} step={1} unit="°" onChange={(v) => set("r0", (k) => { k.rot[0] = v })} />
+        <Dial label="Tilt" value={t.rot[1]} min={-180} max={180} step={1} unit="°" onChange={(v) => set("r1", (k) => { k.rot[1] = v })} />
+        <Dial label="Roll" value={t.rot[2]} min={-180} max={180} step={1} unit="°" onChange={(v) => set("r2", (k) => { k.rot[2] = v })} /></>}
+    </Section>
   </>)
 }
 
