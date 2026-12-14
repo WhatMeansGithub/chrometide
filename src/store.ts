@@ -18,7 +18,7 @@ export interface State {
   /** which handles the transform tool shows on the picked thing */
   gizmo: GizmoMode; past: World[]; future: World[]
   quality: number; status: Status; saved: Saved[]; sculpt: { tool: "off" | "raise" | "lower" | "smooth" | "erode"; size: number }
-  wires: boolean; draft: boolean; mask: number; dialog: null | "cover" | "loop" | "find" | "gallery"; rolls: number
+  wires: boolean; draft: boolean; grid: { show: boolean; snap: boolean; size: number; turn: number }; mask: number; dialog: null | "cover" | "loop" | "find" | "gallery"; rolls: number
   playhead: number; playing: boolean; timeline: boolean; phase: number | null
   /** drawing a flight path: clicks in the picture add points. pathSel is the point picked (-1 for none) */
   pathEdit: boolean; pathSel: number
@@ -37,7 +37,7 @@ const loadSaved = (): Saved[] => {
 let state: State = {
   world: STARTERS[0](), sel: { type: "sky" }, picks: [], gizmo: "move", locks: [], past: [], future: [], quality: 1,
   status: { phase: "blocks", samples: 0, target: 16 }, saved: loadSaved(), sculpt: { tool: "off", size: 0.12 },
-  wires: true, draft: false, mask: 0, dialog: null, rolls: 0, playhead: 0, playing: false, timeline: false, phase: null, pathEdit: false, pathSel: -1, song: null, sounding: false, mic: false, design: designOpts({ format: "cd" }),
+  wires: true, draft: false, grid: { show: false, snap: false, size: 1, turn: 15 }, mask: 0, dialog: null, rolls: 0, playhead: 0, playing: false, timeline: false, phase: null, pathEdit: false, pathSel: -1, song: null, sounding: false, mic: false, design: designOpts({ format: "cd" }),
 }
 const subs = new Set<() => void>()
 const emit = () => subs.forEach((f) => f())

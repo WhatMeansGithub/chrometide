@@ -2,9 +2,10 @@
 // push the land up and down.
 import * as React from "react"
 import * as THREE from "three"
-import { Paintbrush, ImagePlus, Box, Boxes, Type, Circle, Cone, Copy, Cylinder, Dices, Diamond, Donut, Droplet, Hand, Lock, LockOpen, Mountain, Plus, Scissors, SlidersHorizontal, Sparkles, Trash2, TreeDeciduous, TreePine, Triangle, ArrowDownToLine, Disc, X, Lightbulb, Flashlight, SunDim, RectangleHorizontal, Move3d, Rotate3d, Scale3d, MousePointer2, Layers, PencilRuler } from "lucide-react"
+import { Paintbrush, ImagePlus, Box, Boxes, Type, Circle, Cone, Copy, Cylinder, Dices, Diamond, Donut, Droplet, Hand, Lock, LockOpen, Mountain, Plus, Scissors, SlidersHorizontal, Sparkles, Trash2, TreeDeciduous, TreePine, Triangle, ArrowDownToLine, Disc, X, Lightbulb, Flashlight, SunDim, RectangleHorizontal, Move3d, Rotate3d, Scale3d, MousePointer2, Layers, PencilRuler, Grid3x3 } from "lucide-react"
 
 import { cn } from "@/lib/utils"
+import { Switch } from "@/components/ui/switch"
 import { Button } from "@/components/ui/button"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
@@ -78,6 +79,9 @@ function sculptAt(id: string | undefined, x: number, z: number, tool: SculptTool
   })
 }
 
+/** The nearest step of a grid. */
+const snapTo = (v: number, step: number) => Math.round(Math.round(v / step) * step * 1e4) / 1e4
+
 export function Viewport() {
   const world = useApp((s) => s.world), sel = useApp((s) => s.sel), quality = useApp((s) => s.quality), wires = useApp((s) => s.wires), mask = useApp((s) => s.mask)
   const locks = useApp((s) => s.locks), rolls = useApp((s) => s.rolls), status = useApp((s) => s.status), sculpt = useApp((s) => s.sculpt)
@@ -116,6 +120,8 @@ export function Viewport() {
   React.useEffect(() => { engine?.setWires(wires) }, [wires])
   const draft = useApp((s) => s.draft)
   React.useEffect(() => { engine?.setDraft(draft) }, [draft, status.phase])
+  const grid = useApp((s) => s.grid)
+  React.useEffect(() => { engine?.setGrid(grid.show ? grid.size : 0) }, [grid.show, grid.size, status.phase])
   const phase = useApp((s) => s.phase)
   React.useEffect(() => { if (engine) { engine.livePhase = phase; engine.touch() } }, [phase])
   React.useEffect(() => { if (engine) { engine.mode = mask; engine.touch() } }, [mask])
@@ -133,7 +139,7 @@ export function Viewport() {
   }, [css])
 
   // ---------- touching the picture ----------
-  const drag = React.useRef<null | { mode: "orbit" | "thing" | "sun" | "sculpt" | "pan" | "paint" | "gizmo" | "pathpt"; id?: string; x: number; y: number; moved: boolean; planeY: number; off: [number, number]; hit: string; ids?: string[]; start?: [number, number, number]; applied?: [number, number, number]; g?: GizmoDrag; starts?: Record<string, { rot: [number, number, number]; size: [number, number, number] }> }>(null)
+  const drag = React.useRef<null | { mode: "orbit" | "thing" | "sun" | "sculpt" | "pan" | "paint" | "gizmo" | "pathpt"; id?: string; x: number; y: number; moved: boolean; planeY: number; off: [number, number]; hit: string; ids?: string[]; start?: [number, number, number]; applied?: [number, number, number]; raw?: [number, number, number]; rawLift?: number; rawDeg?: number; turned?: number; g?: GizmoDrag; starts?: Record<string, { rot: [number, number, number]; size: [number, number, number] }> }>(null)
   const [hot, setHot] = React.useState<Handle | null>(null)
   const gizmo = useApp((s) => s.gizmo), picks = useApp((s) => selectedIds(s).join())
   // the transform tool sits on the main picked thing (in the middle of them all when several move)
@@ -241,8 +247,13 @@ export function Viewport() {
     }
     else if (d.mode === "gizmo" && d.g && d.ids && d.starts) {
       const r = dragTo(engine.gizmoView({ w: css.w, h: css.h }), d.g, nx, ny); if (!r) return
-      if (r.shift) moveThings(d.ids, "gizmo-move", [r.shift.x, r.shift.y, r.shift.z])
-      else if (r.degrees !== undefined) edit("gizmo-turn", (w) => { for (const id of d.ids!) { const t = w.things.find((x) => x.id === id); if (t) { t.rot[d.g!.handle.axis] += r.degrees!; t.rot[d.g!.handle.axis] = ((t.rot[d.g!.handle.axis] + 180) % 360 + 360) % 360 - 180 } } })
+      if (r.shift) {
+        const step: [number, number, number] = [r.shift.x, r.shift.y, r.shift.z], gs = get(), main = gs.sel.type === "thing" ? gs.world.things.find((x) => x.id === (gs.sel as { id: string }).id) : undefined
+        if (gs.grid.snap && main) { d.raw ??= [...main.pos]; for (let i = 0; i < 3; i++) if (Math.abs(step[i]) > 1e-9) { d.raw[i] += step[i]; step[i] = snapTo(d.raw[i], gs.grid.size) - main.pos[i] } } // snapping: follow the unsnapped pointer, land on the grid
+        if (step.some((v) => v)) moveThings(d.ids, "gizmo-move", step) }
+      else if (r.degrees !== undefined) { let deg = r.degrees; const gs = get()
+        if (gs.grid.snap) { d.rawDeg = (d.rawDeg ?? 0) + deg; const to = snapTo(d.rawDeg, gs.grid.turn); deg = to - (d.turned ?? 0); d.turned = to }
+        if (deg) edit("gizmo-turn", (w) => { for (const id of d.ids!) { const t = w.things.find((x) => x.id === id); if (t) { t.rot[d.g!.handle.axis] += deg; t.rot[d.g!.handle.axis] = ((t.rot[d.g!.handle.axis] + 180) % 360 + 360) % 360 - 180 } } }) }
       else if (r.factor !== undefined) edit("gizmo-size", (w) => { for (const id of d.ids!) { const t = w.things.find((x) => x.id === id), s0 = d.starts![id]; if (!t || !s0) continue
         if (d.g!.handle.kind === "scaleAll") t.size = s0.size.map((v) => Math.max(0.02, v * r.factor!)) as typeof t.size
         else t.size[d.g!.handle.axis] = Math.max(0.02, s0.size[d.g!.handle.axis] * r.factor!) } })
@@ -251,8 +262,9 @@ export function Viewport() {
       // the picked things move together: the one grabbed goes where the pointer is, and the rest keep their places around it
       const cur = get().world.things.find((x) => x.id === d.id); if (!cur) return
       let to: [number, number, number] | null = null
-      if (e.altKey || e.shiftKey) to = [cur.pos[0], Math.max(-20, cur.pos[1] - dy * get().world.cam.dist * 0.0022), cur.pos[2]]
-      else { const q = onPlane(nx, ny, d.planeY); if (q) to = [q.x + d.off[0], cur.pos[1], q.z + d.off[1]] }
+      const gs = get().grid
+      if (e.altKey || e.shiftKey) { to = [cur.pos[0], Math.max(-20, cur.pos[1] - dy * get().world.cam.dist * 0.0022), cur.pos[2]]; if (gs.snap) { d.rawLift = (d.rawLift ?? cur.pos[1]) - dy * get().world.cam.dist * 0.0022; to[1] = snapTo(d.rawLift, gs.size) } }
+      else { const q = onPlane(nx, ny, d.planeY); if (q) to = gs.snap ? [snapTo(q.x + d.off[0], gs.size), cur.pos[1], snapTo(q.z + d.off[1], gs.size)] : [q.x + d.off[0], cur.pos[1], q.z + d.off[1]] }
       if (to) { const step: [number, number, number] = [to[0] - cur.pos[0], to[1] - cur.pos[1], to[2] - cur.pos[2]]; if (step.some((v) => v)) moveThings(d.ids, "move", step) }
     }
     else if (d.mode === "sun") { const { rd } = engine.ray(nx, ny); edit("sun", (w) => { w.sky.sun = { az: Math.atan2(rd.x, rd.z), el: Math.max(0.02, Math.asin(Math.max(-1, Math.min(1, rd.y)))) } }) }
@@ -354,6 +366,16 @@ export function Viewport() {
           <Tip label={draft ? "Draft mode: the picture stays a quick outline view so placing things is not interrupted. Tap to render fully again." : "Draft mode: stop the full render restarting while you place things"}>
             <Button variant={draft ? "glass" : "ghost"} size="sm" className="h-8" aria-pressed={draft} data-testid="draft-toggle" onClick={() => patch({ draft: !draft })}><PencilRuler /> {draft ? "Draft" : "Draft off"}</Button>
           </Tip>
+          <Popover>
+            <PopoverTrigger render={<Button title="Grid and snapping for placing things" variant={grid.show || grid.snap ? "glass" : "ghost"} size="sm" className="h-8" data-testid="dock-grid" />}><Grid3x3 /> Grid</PopoverTrigger>
+            <PopoverContent side="top" className="w-60" data-testid="grid-panel">
+              <label className="flex items-center justify-between py-1 text-[13px]">Show the grid<Switch checked={grid.show} onCheckedChange={(v) => patch({ grid: { ...grid, show: v } })} aria-label="Show the grid" /></label>
+              <label className="flex items-center justify-between py-1 text-[13px]">Snap to the grid<Switch checked={grid.snap} onCheckedChange={(v) => patch({ grid: { ...grid, snap: v } })} aria-label="Snap to the grid" /></label>
+              <label className="flex items-center justify-between py-1 text-[13px]">Square size<select aria-label="Grid square size" value={grid.size} onChange={(e) => patch({ grid: { ...grid, size: +e.target.value } })} className="h-6 rounded-sm bg-muted/60 px-1.5 text-[12px] outline-none">{[0.25, 0.5, 1, 2, 4].map((n) => <option key={n} value={n}>{n}</option>)}</select></label>
+              <label className="flex items-center justify-between py-1 text-[13px]">Turn in steps of<select aria-label="Turn step" value={grid.turn} onChange={(e) => patch({ grid: { ...grid, turn: +e.target.value } })} className="h-6 rounded-sm bg-muted/60 px-1.5 text-[12px] outline-none">{[5, 15, 45, 90].map((n) => <option key={n} value={n}>{n}°</option>)}</select></label>
+              <p className="pt-1 text-[11.5px] text-muted-foreground">Snapping applies when you drag a thing or use its move and turn handles.</p>
+            </PopoverContent>
+          </Popover>
           <Popover>
             <PopoverTrigger render={<Button title="Choose what the dice leave alone" variant="ghost" size="sm" className="h-8" data-testid="dock-keep" />}>{locks.length ? <Lock /> : <LockOpen />} {locks.length ? `${locks.length} kept` : "Keep"}</PopoverTrigger>
             <PopoverContent side="top" align="end" className="w-[min(16rem,calc(100vw-1rem))] p-2">
