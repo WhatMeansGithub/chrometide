@@ -18,7 +18,8 @@ export const KIND_LABEL: Record<Kind, string> = {
 }
 export const ROLES = ["solid", "cut", "keep"] as const
 export type Role = (typeof ROLES)[number]
-export const TEXTURES = ["none", "stone", "marble", "wood", "checker", "stripes", "dots", "clouded", "picture"] as const
+export const TEXTURES = ["none", "stone", "marble", "wood", "checker", "stripes", "dots", "clouded", "picture",
+  "granite", "strata", "cracks", "ripples", "bricks", "tiles", "rust", "swirl", "camouflage", "gradient", "flecks", "weave", "plasma", "spots", "contours", "dunes"] as const
 export type Texture = (typeof TEXTURES)[number]
 
 export interface Material {
@@ -145,30 +146,125 @@ const M = (name: string, color: string, o: Partial<Material> = {}): Material => 
   name, color, color2: "#222222", texture: "none", texScale: 1, diffuse: 1, reflect: 0.06, metal: 0, shine: 0.7, gloss: 0.8,
   clear: 0, ior: 1.33, bump: 0, glow: 0, ...o,
 })
-export const MATERIALS: Material[] = [
-  M("Red gloss", "#e2261a", { reflect: 0.08, shine: 1 }),
-  M("Chrome", "#eef2f6", { diffuse: 0.06, reflect: 0.9, metal: 0.75, gloss: 1 }),
-  M("Gold", "#f5b83a", { diffuse: 0.06, reflect: 0.9, metal: 0.8, gloss: 1 }),
-  M("Glass", "#bfe8ff", { diffuse: 0.05, reflect: 0.05, clear: 0.95, shine: 1, gloss: 1 }),
-  M("Blue gloss", "#1a48e0", { reflect: 0.08, shine: 1 }),
-  M("Black pearl", "#0a0a10", { reflect: 0.12, shine: 1, gloss: 0.95 }),
-  M("Stone", "#6a6c74", { color2: "#3b3a40", texture: "stone", reflect: 0, shine: 0.08, gloss: 0.3, bump: 0.5 }),
-  M("Bubblegum", "#ff6ab0", { reflect: 0.08, shine: 1 }),
-  M("Brushed steel", "#b9c0c8", { diffuse: 0.15, reflect: 0.75, metal: 0.5, gloss: 0.55 }),
-  M("Copper", "#e0794a", { diffuse: 0.08, reflect: 0.85, metal: 0.9, gloss: 0.9 }),
-  M("Marble", "#f1ece4", { color2: "#57606e", texture: "marble", reflect: 0.12, gloss: 0.9 }),
-  M("Walnut", "#8a5a34", { color2: "#3f2412", texture: "wood", reflect: 0.05, gloss: 0.6, texScale: 1.4 }),
-  M("Harlequin", "#f4f1e8", { color2: "#16161c", texture: "checker", reflect: 0.15, gloss: 0.95 }),
-  M("Candy stripe", "#ffffff", { color2: "#e2261a", texture: "stripes", reflect: 0.1, shine: 1 }),
-  M("Ladybird", "#e2261a", { color2: "#0c0c10", texture: "dots", reflect: 0.1, shine: 1 }),
-  M("Jade", "#3fae7d", { color2: "#0f4f3c", texture: "clouded", reflect: 0.14, gloss: 0.9 }),
-  M("Amber glass", "#ffb040", { diffuse: 0.05, reflect: 0.05, clear: 0.9, ior: 1.5, shine: 1, gloss: 1 }),
-  M("Frosted", "#e8f4ff", { diffuse: 0.3, reflect: 0.2, clear: 0.55, gloss: 0.35 }),
-  M("Lamp", "#ffe2a8", { diffuse: 0.2, reflect: 0, glow: 2.2, shine: 0 }),
-  M("Neon", "#ff3fa0", { diffuse: 0.2, reflect: 0, glow: 1.6, shine: 0 }),
-  M("Clay", "#c9b8a4", { reflect: 0, shine: 0.1, gloss: 0.2 }),
-  M("Leaf", "#3f7a36", { color2: "#1f4a22", texture: "clouded", texScale: 3, reflect: 0, shine: 0.15, gloss: 0.3, bump: 0.6 }),
+const G = (title: string, items: Material[]) => ({ title, items })
+const GLOSS = { reflect: 0.08, shine: 1 }
+const METAL = { diffuse: 0.06, reflect: 0.9, metal: 0.8, gloss: 1 }
+const GLASS = { diffuse: 0.05, reflect: 0.05, clear: 0.95, shine: 1, gloss: 1 }
+const ROCK = { reflect: 0, shine: 0.08, gloss: 0.3, bump: 0.5 }
+const MATT = { reflect: 0, shine: 0.1, gloss: 0.2 }
+/** Every preset, by family, in the order the picker shows them. All looks are procedural and original. */
+export const MATERIAL_GROUPS: { title: string; items: Material[] }[] = [
+  G("Simple & fast", [
+    M("Red gloss", "#e2261a", GLOSS), M("Blue gloss", "#1a48e0", GLOSS), M("Bubblegum", "#ff6ab0", GLOSS), M("Black pearl", "#0a0a10", { reflect: 0.12, shine: 1, gloss: 0.95 }),
+    M("Clay", "#c9b8a4", MATT), M("Lime gloss", "#8fd91f", GLOSS), M("Sunshine", "#ffd21a", GLOSS), M("Orange gloss", "#ff7a14", GLOSS), M("Violet gloss", "#7b2fd6", GLOSS),
+    M("Teal gloss", "#14b5a6", GLOSS), M("Pure white", "#f6f6f6", { reflect: 0.04, shine: 0.5 }), M("Charcoal", "#2a2c30", { reflect: 0.02, shine: 0.3 }),
+    M("Flat grey", "#8c8f94", { reflect: 0, shine: 0, gloss: 0 }), M("Chalk", "#efeee8", { reflect: 0, shine: 0, gloss: 0, texture: "flecks", color2: "#cfcdc4", texScale: 2 }),
+    M("Rubber", "#1c1c1e", { reflect: 0.02, shine: 0.25, gloss: 0.3 }), M("Plastic toy", "#ff3b30", { reflect: 0.1, shine: 0.9, gloss: 0.7 }),
+    M("Velvet", "#7a1030", { reflect: 0, shine: 0, gloss: 0, bump: 0.3, texture: "flecks", color2: "#a03050", texScale: 3 }), M("Felt", "#3c6a5a", { reflect: 0, shine: 0, gloss: 0, bump: 0.7, texture: "flecks", color2: "#5a8a78", texScale: 3 }),
+    M("Pastel pink", "#f6c1d2", { reflect: 0.05, shine: 0.5 }), M("Pastel mint", "#bfeed6", { reflect: 0.05, shine: 0.5 }), M("Sky blue", "#7fc4ff", GLOSS),
+    M("Gradient sunset", "#ff9a3c", { texture: "gradient", color2: "#b01b6e", reflect: 0.06, shine: 0.8 }), M("Gradient ocean", "#2fd6ff", { texture: "gradient", color2: "#14307a", reflect: 0.06, shine: 0.8 }),
+    M("Candy stripe", "#ffffff", { color2: "#e2261a", texture: "stripes", reflect: 0.1, shine: 1 }), M("Ladybird", "#e2261a", { color2: "#0c0c10", texture: "dots", reflect: 0.1, shine: 1 }),
+    M("Harlequin", "#f4f1e8", { color2: "#16161c", texture: "checker", reflect: 0.15, gloss: 0.95 }), M("Tile grid", "#e8ecef", { color2: "#8a9097", texture: "tiles", reflect: 0.2, shine: 0.9, gloss: 0.9 }),
+    M("Weave", "#202226", { color2: "#4a4e56", texture: "weave", texScale: 1.4, reflect: 0.2, shine: 0.9 }), M("Zebra", "#f4f4f4", { color2: "#101010", texture: "stripes", texScale: 1.6, reflect: 0.06 }),
+  ]),
+  G("Rocks & stones", [
+    M("Stone", "#6a6c74", { color2: "#3b3a40", texture: "stone", ...ROCK }), M("Granite", "#9a9aa0", { color2: "#24242a", texture: "granite", texScale: 1.3, reflect: 0.1, shine: 0.5, gloss: 0.8, bump: 0.2 }),
+    M("Pink granite", "#d89a96", { color2: "#4a2a2c", texture: "granite", texScale: 1.3, reflect: 0.1, shine: 0.5, gloss: 0.8, bump: 0.2 }), M("Black granite", "#30323a", { color2: "#d8dce6", texture: "granite", texScale: 1.6, reflect: 0.2, shine: 0.9, gloss: 0.9 }),
+    M("Sandstone", "#d9a566", { color2: "#a86a38", texture: "strata", texScale: 1.5, ...ROCK }), M("Red canyon", "#c4552b", { color2: "#6e2410", texture: "strata", texScale: 2, ...ROCK }),
+    M("Limestone", "#d8d2c0", { color2: "#a59d86", texture: "strata", texScale: 1, ...ROCK, bump: 0.35 }), M("Slate", "#4b525e", { color2: "#252a32", texture: "strata", texScale: 3, reflect: 0.05, shine: 0.3, gloss: 0.4, bump: 0.4 }),
+    M("Basalt", "#2f3036", { color2: "#121216", texture: "stone", texScale: 1.4, ...ROCK }), M("Volcanic rock", "#3a2a26", { color2: "#ff5a14", texture: "cracks", texScale: 1.2, reflect: 0, shine: 0.1, gloss: 0.3, bump: 0.7, glow: 0.35 }),
+    M("Cobblestone", "#8a8479", { color2: "#4a463e", texture: "tiles", texScale: 1.6, ...ROCK, bump: 0.7 }), M("Brick", "#a8452e", { color2: "#cfc5b2", texture: "bricks", texScale: 1, ...ROCK, bump: 0.4 }),
+    M("Old brick", "#7a4a3a", { color2: "#8a8478", texture: "bricks", texScale: 0.8, layer: "rust", layerColor: "#3a3028", layerMix: 0.4, ...ROCK, bump: 0.5 }),
+    M("Concrete", "#a4a4a0", { color2: "#74746e", texture: "flecks", texScale: 1.5, reflect: 0, shine: 0.05, gloss: 0.2, bump: 0.45 }), M("Marble", "#f1ece4", { color2: "#57606e", texture: "marble", reflect: 0.12, gloss: 0.9 }),
+    M("Black marble", "#16161c", { color2: "#d6d0c0", texture: "marble", reflect: 0.2, shine: 1, gloss: 0.95 }), M("Green marble", "#2f7d5a", { color2: "#e8f0e0", texture: "marble", reflect: 0.15, gloss: 0.9 }),
+    M("Rose quartz", "#f2b8c8", { color2: "#fff0f4", texture: "clouded", diffuse: 0.5, clear: 0.35, reflect: 0.1, shine: 1, gloss: 0.9 }), M("Obsidian", "#0b0b10", { reflect: 0.35, shine: 1, gloss: 1, texture: "clouded", color2: "#2a2a44" }),
+    M("Jade", "#3fae7d", { color2: "#0f4f3c", texture: "clouded", reflect: 0.14, gloss: 0.9 }), M("Lapis", "#1a3a9a", { color2: "#d8b04a", texture: "flecks", texScale: 1, reflect: 0.12, shine: 0.9, gloss: 0.9 }),
+    M("Malachite", "#1f8a5a", { color2: "#0a3a26", texture: "swirl", texScale: 1.4, reflect: 0.14, gloss: 0.9 }), M("Tiger eye", "#b87a22", { color2: "#3a2208", texture: "strata", texScale: 3, reflect: 0.2, shine: 1, gloss: 0.9 }),
+    M("Moss rock", "#5a6a46", { color2: "#2a3a22", texture: "clouded", texScale: 3, layer: "stone", layerColor: "#6a6c74", layerMix: 0.5, ...ROCK, bump: 0.7 }),
+    M("Pumice", "#c8c2b8", { color2: "#8a847a", texture: "flecks", texScale: 2, ...ROCK, bump: 0.8 }), M("Ancient ruin", "#b8a888", { color2: "#6a5a44", texture: "stone", texScale: 0.8, layer: "rust", layerColor: "#403424", layerMix: 0.35, ...ROCK, bump: 0.6 }),
+  ]),
+  G("Planes & terrains", [
+    M("Grass", "#4f9a3a", { color2: "#2c6a24", texture: "clouded", texScale: 6, ...MATT, bump: 0.5 }), M("Meadow", "#7ab048", { color2: "#d8c84a", texture: "flecks", texScale: 3, ...MATT, bump: 0.4 }),
+    M("Forest floor", "#4a3a22", { color2: "#2a3a18", texture: "camouflage", texScale: 3, ...MATT, bump: 0.7 }), M("Desert sand", "#e2c27e", { color2: "#b48e48", texture: "dunes", texScale: 1.2, reflect: 0, shine: 0.05, gloss: 0.2, bump: 0.3 }),
+    M("White sand", "#f3ead2", { color2: "#d4c8a8", texture: "dunes", texScale: 1.5, ...MATT, bump: 0.25 }), M("Red earth", "#a8502c", { color2: "#6a2c14", texture: "clouded", texScale: 3, ...MATT, bump: 0.5 }),
+    M("Dry cracked mud", "#8a6a48", { color2: "#4a3624", texture: "cracks", texScale: 1.5, ...MATT, bump: 0.6 }), M("Soil", "#4a3424", { color2: "#2a1c12", texture: "flecks", texScale: 2, ...MATT, bump: 0.6 }),
+    M("Gravel", "#8a8680", { color2: "#4a4844", texture: "flecks", texScale: 1.2, reflect: 0, shine: 0.1, gloss: 0.2, bump: 0.9 }), M("Snow field", "#f4f8ff", { color2: "#c8dcf4", texture: "clouded", texScale: 3, reflect: 0.04, shine: 0.6, gloss: 0.5, bump: 0.25 }),
+    M("Glacier ice", "#bfe4f4", { color2: "#6aa8d0", texture: "cracks", texScale: 1.4, diffuse: 0.45, clear: 0.4, reflect: 0.25, shine: 1, gloss: 0.9 }), M("Tundra", "#8a8a62", { color2: "#4e5a44", texture: "camouflage", texScale: 3, ...MATT, bump: 0.5 }),
+    M("Contour map", "#d8c898", { color2: "#6a4a28", texture: "contours", texScale: 1, ...MATT }), M("Salt flats", "#f0f0ea", { color2: "#c8c8bc", texture: "cracks", texScale: 1, reflect: 0.1, shine: 0.6, gloss: 0.5 }),
+    M("Asphalt", "#2c2c30", { color2: "#4a4a50", texture: "flecks", texScale: 2, reflect: 0.02, shine: 0.2, gloss: 0.3, bump: 0.5 }), M("Paving", "#9a9890", { color2: "#5a5850", texture: "tiles", texScale: 1, ...ROCK, bump: 0.3 }),
+    M("Wood floor", "#a8723a", { color2: "#5a3a1a", texture: "stripes", texScale: 1.2, layer: "wood", layerColor: "#3a2410", layerMix: 0.6, reflect: 0.12, gloss: 0.7 }), M("Checker floor", "#e8e4d8", { color2: "#2a2a30", texture: "checker", texScale: 1.2, reflect: 0.25, shine: 1, gloss: 0.95 }),
+    M("Lunar dust", "#aeaeb2", { color2: "#6e6e74", texture: "flecks", texScale: 1.5, ...MATT, bump: 0.6 }), M("Mars regolith", "#b8603a", { color2: "#6a3220", texture: "dunes", texScale: 1, ...MATT, bump: 0.5 }),
+    M("Alien moss", "#6a2fa0", { color2: "#2fd6a8", texture: "clouded", texScale: 4, reflect: 0.05, shine: 0.4, bump: 0.6 }), M("Leaf", "#3f7a36", { color2: "#1f4a22", texture: "clouded", texScale: 3, reflect: 0, shine: 0.15, gloss: 0.3, bump: 0.6 }),
+  ]),
+  G("Waters & liquids", [
+    M("Clear water", "#a8dcff", { ...GLASS, clear: 0.97, ior: 1.33, reflect: 0.08, texture: "ripples", color2: "#d8f0ff", texScale: 1.2, bump: 0.25 }), M("Deep ocean", "#0a4a7a", { ...GLASS, clear: 0.7, ior: 1.33, reflect: 0.12, texture: "ripples", color2: "#1a6aa8", texScale: 1.5, bump: 0.3 }),
+    M("Tropical lagoon", "#3fe0d0", { ...GLASS, clear: 0.9, ior: 1.33, texture: "ripples", color2: "#a8fff0", texScale: 1.3, bump: 0.25 }), M("Murky pond", "#4a6a3a", { diffuse: 0.3, clear: 0.55, ior: 1.33, reflect: 0.1, shine: 0.9, gloss: 0.8, texture: "clouded", color2: "#2a4a22", bump: 0.15 }),
+    M("Mercury", "#dfe4ea", { ...METAL, metal: 0.95, reflect: 0.97, diffuse: 0.02, texture: "ripples", color2: "#b8c0cc", texScale: 0.8, bump: 0.12 }), M("Honey", "#e8a418", { ...GLASS, clear: 0.85, ior: 1.5, texture: "swirl", color2: "#c07a08", texScale: 0.8 }),
+    M("Oil slick", "#101018", { reflect: 0.5, shine: 1, gloss: 1, texture: "plasma", color2: "#8a3ad8", texScale: 0.9, layer: "swirl", layerColor: "#14c8a0", layerMix: 0.4 }), M("Slime", "#7ee02a", { ...GLASS, clear: 0.75, ior: 1.4, diffuse: 0.3, texture: "clouded", color2: "#3ea010", bump: 0.3 }),
+    M("Blood", "#8a0a14", { ...GLASS, clear: 0.7, ior: 1.38, diffuse: 0.3, reflect: 0.1 }), M("Wine", "#6a0a2a", { ...GLASS, clear: 0.88, ior: 1.36 }), M("Milk", "#fbfbf4", { diffuse: 0.9, reflect: 0.08, shine: 0.9, gloss: 0.9, clear: 0.1 }),
+    M("Cola", "#2a1208", { ...GLASS, clear: 0.55, ior: 1.34, diffuse: 0.25 }), M("Tea", "#b86a22", { ...GLASS, clear: 0.88, ior: 1.34 }), M("Toxic goo", "#c8ff1a", { diffuse: 0.4, clear: 0.5, ior: 1.4, glow: 0.5, texture: "plasma", color2: "#2aa010", bump: 0.3, shine: 1 }),
+    M("Frozen water", "#d6f0ff", { diffuse: 0.4, clear: 0.7, ior: 1.31, reflect: 0.2, shine: 1, gloss: 0.95, texture: "cracks", color2: "#ffffff", texScale: 1.5 }), M("Soap bubble", "#e6f4ff", { ...GLASS, clear: 0.98, ior: 1.05, reflect: 0.3, texture: "plasma", color2: "#ffc8f0", texScale: 1.4 }),
+    M("Lava", "#ff5a0a", { color2: "#1a0a06", texture: "cracks", texScale: 1.1, diffuse: 0.3, reflect: 0, glow: 1.4, shine: 0.1, bump: 0.3 }), M("Molten gold", "#ffc020", { texture: "plasma", color2: "#ff7a08", glow: 1.2, diffuse: 0.3, reflect: 0.2, shine: 0.8 }),
+  ]),
+  G("Glasses & gems", [
+    M("Glass", "#bfe8ff", GLASS), M("Amber glass", "#ffb040", { ...GLASS, clear: 0.9, ior: 1.5 }), M("Frosted", "#e8f4ff", { diffuse: 0.3, reflect: 0.2, clear: 0.55, gloss: 0.35 }),
+    M("Green bottle", "#2f8a3a", { ...GLASS, clear: 0.85, ior: 1.5 }), M("Cobalt glass", "#1a2fd0", { ...GLASS, clear: 0.88, ior: 1.5 }), M("Ruby", "#d0102a", { ...GLASS, clear: 0.9, ior: 1.77 }),
+    M("Emerald", "#10b060", { ...GLASS, clear: 0.9, ior: 1.58 }), M("Sapphire", "#1038d8", { ...GLASS, clear: 0.9, ior: 1.77 }), M("Amethyst", "#9a4ae0", { ...GLASS, clear: 0.88, ior: 1.55 }),
+    M("Topaz", "#ffb82a", { ...GLASS, clear: 0.9, ior: 1.62 }), M("Diamond", "#f4fbff", { ...GLASS, clear: 0.99, ior: 2.42, reflect: 0.12 }), M("Aquamarine", "#7ae8e0", { ...GLASS, clear: 0.9, ior: 1.58 }),
+    M("Smoked glass", "#2a2c30", { ...GLASS, clear: 0.75, ior: 1.5 }), M("Rose glass", "#ff9ab8", { ...GLASS, clear: 0.88, ior: 1.5 }), M("Sea glass", "#a8e8cc", { diffuse: 0.25, clear: 0.7, ior: 1.5, reflect: 0.1, shine: 0.8, gloss: 0.5 }),
+    M("Ice", "#c6ecff", { diffuse: 0.2, clear: 0.85, ior: 1.31, reflect: 0.15, shine: 1, gloss: 0.9, texture: "cracks", color2: "#ffffff", texScale: 1.3 }), M("Crystal", "#e8f8ff", { ...GLASS, clear: 0.97, ior: 2, reflect: 0.2 }),
+    M("Stained glass", "#e23a2a", { ...GLASS, clear: 0.8, ior: 1.5, texture: "tiles", color2: "#2a6ad8", texScale: 1.2, layer: "spots", layerColor: "#ffd21a", layerMix: 0.5 }), M("Opal", "#f4f0ea", { diffuse: 0.5, clear: 0.4, ior: 1.45, reflect: 0.15, shine: 1, texture: "plasma", color2: "#8ae0d0", texScale: 1.3, layer: "plasma", layerColor: "#ff8ad0", layerMix: 0.4 }),
+    M("Mirror", "#f0f4f8", { diffuse: 0.02, reflect: 0.98, metal: 0.4, gloss: 1, shine: 1 }), M("Tinted mirror", "#9ac4ff", { diffuse: 0.02, reflect: 0.9, metal: 0.5, gloss: 1, shine: 1 }),
+  ]),
+  G("Metals", [
+    M("Chrome", "#d9dee6", { diffuse: 0.04, reflect: 0.92, metal: 0.92, gloss: 1 }), M("Gold", "#f5b83a", METAL), M("Brushed steel", "#b9c0c8", { diffuse: 0.15, reflect: 0.75, metal: 0.5, gloss: 0.55 }),
+    M("Copper", "#e0794a", { diffuse: 0.08, reflect: 0.85, metal: 0.9, gloss: 0.9 }), M("Silver", "#dcdfe4", { diffuse: 0.06, reflect: 0.9, metal: 0.85, gloss: 1 }), M("Bronze", "#b0763a", { diffuse: 0.1, reflect: 0.75, metal: 0.85, gloss: 0.8 }),
+    M("Brass", "#d4a83a", { diffuse: 0.1, reflect: 0.8, metal: 0.85, gloss: 0.85 }), M("Rose gold", "#e8a898", METAL), M("Titanium", "#8a9098", { diffuse: 0.12, reflect: 0.7, metal: 0.8, gloss: 0.6 }),
+    M("Gunmetal", "#3a3e46", { diffuse: 0.1, reflect: 0.7, metal: 0.85, gloss: 0.7 }), M("Aluminium", "#c8ccd0", { diffuse: 0.18, reflect: 0.7, metal: 0.6, gloss: 0.5 }), M("Black chrome", "#16181c", { diffuse: 0.04, reflect: 0.9, metal: 0.8, gloss: 1 }),
+    M("Blue steel", "#3a5a8a", { diffuse: 0.08, reflect: 0.8, metal: 0.8, gloss: 0.85 }), M("Cast iron", "#34363a", { diffuse: 0.3, reflect: 0.2, metal: 0.5, gloss: 0.3, bump: 0.4, texture: "flecks", color2: "#5a5c62", texScale: 2 }),
+    M("Rusty iron", "#8a4a24", { color2: "#3a2418", texture: "rust", texScale: 1.5, diffuse: 0.7, reflect: 0.1, metal: 0.3, gloss: 0.3, bump: 0.6 }), M("Verdigris", "#4aa890", { color2: "#b86a3a", texture: "rust", texScale: 1.5, diffuse: 0.5, reflect: 0.3, metal: 0.5, gloss: 0.5, bump: 0.4 }),
+    M("Hammered copper", "#d0703a", { color2: "#8a4220", texture: "ripples", texScale: 3, bump: 0.5, diffuse: 0.1, reflect: 0.8, metal: 0.9, gloss: 0.8 }), M("Diamond plate", "#a8acb2", { color2: "#6a6e74", texture: "tiles", texScale: 2, reflect: 0.6, metal: 0.7, gloss: 0.6, bump: 0.5 }),
+    M("Carbon fibre", "#16181c", { color2: "#3a3e46", texture: "weave", texScale: 1.5, reflect: 0.35, shine: 1, gloss: 0.9 }), M("Anodised purple", "#6a2ad0", { diffuse: 0.1, reflect: 0.75, metal: 0.8, gloss: 0.7, texture: "gradient", color2: "#e03aa0" }),
+    M("Pewter", "#8c8e92", { diffuse: 0.2, reflect: 0.6, metal: 0.7, gloss: 0.5 }), M("Platinum", "#e4e6ea", { diffuse: 0.06, reflect: 0.92, metal: 0.8, gloss: 0.95 }), M("Oxidised silver", "#60646c", { color2: "#a8acb4", texture: "rust", texScale: 1.5, diffuse: 0.2, reflect: 0.7, metal: 0.8, gloss: 0.6 }),
+  ]),
+  G("Wood & organic", [
+    M("Walnut", "#8a5a34", { color2: "#3f2412", texture: "wood", reflect: 0.05, gloss: 0.6, texScale: 1.4 }), M("Oak", "#c8924e", { color2: "#8a5a26", texture: "wood", reflect: 0.05, gloss: 0.5, texScale: 1.3 }),
+    M("Pine", "#e0b878", { color2: "#a87a3a", texture: "wood", reflect: 0.04, gloss: 0.4, texScale: 1.6 }), M("Ebony", "#1e1612", { color2: "#0a0604", texture: "wood", reflect: 0.12, gloss: 0.8, texScale: 1.4 }),
+    M("Cherry", "#a8442a", { color2: "#5a2012", texture: "wood", reflect: 0.08, gloss: 0.7, texScale: 1.4 }), M("Birch", "#eadcc0", { color2: "#a89878", texture: "wood", reflect: 0.04, gloss: 0.4, texScale: 2 }),
+    M("Driftwood", "#a89a86", { color2: "#6a5e4e", texture: "wood", reflect: 0, gloss: 0.2, texScale: 1.2, bump: 0.5 }), M("Bark", "#4a3626", { color2: "#241810", texture: "wood", texScale: 3, ...MATT, bump: 0.9 }),
+    M("Bamboo", "#c8b45a", { color2: "#8a7a2a", texture: "stripes", texScale: 0.7, layer: "wood", layerColor: "#6a5a1a", layerMix: 0.4, reflect: 0.1, gloss: 0.6 }), M("Cork", "#c49a62", { color2: "#8a6430", texture: "flecks", texScale: 2, ...MATT, bump: 0.7 }),
+    M("Leather", "#6a3a22", { color2: "#3a1c0e", texture: "clouded", texScale: 6, reflect: 0.08, shine: 0.6, gloss: 0.5, bump: 0.5 }), M("Cardboard", "#b8925a", { color2: "#8a6a38", texture: "stripes", texScale: 4, ...MATT, bump: 0.3 }),
+    M("Paper", "#f6f2e6", { ...MATT, bump: 0.1, texture: "flecks", color2: "#e0d8c4", texScale: 3 }), M("Bone", "#eae0cc", { color2: "#c0b090", texture: "clouded", reflect: 0.08, shine: 0.5, gloss: 0.5 }),
+    M("Pumpkin", "#f08a1a", { color2: "#a84a08", texture: "stripes", texScale: 0.8, reflect: 0.1, shine: 0.8, bump: 0.2 }), M("Watermelon", "#2f8a3a", { color2: "#0a3a14", texture: "stripes", texScale: 0.9, reflect: 0.12, shine: 1 }),
+    M("Orange peel", "#ff8a14", { reflect: 0.1, shine: 0.8, bump: 0.7, texture: "flecks", color2: "#e06a08", texScale: 3 }), M("Chocolate", "#4a2a1a", { reflect: 0.1, shine: 0.9, gloss: 0.7, texture: "tiles", color2: "#2a140a", texScale: 1.5 }),
+    M("Snakeskin", "#5a7a2a", { color2: "#d8c84a", texture: "spots", texScale: 3, reflect: 0.1, shine: 0.9, bump: 0.4 }), M("Leopard", "#e8a830", { color2: "#1a1008", texture: "spots", texScale: 2.5, ...MATT }),
+    M("Camouflage", "#5a6a3a", { color2: "#2a3420", texture: "camouflage", texScale: 1.5, ...MATT }), M("Tree leaf", "#5aa03a", { color2: "#2a6a1a", texture: "clouded", texScale: 6, ...MATT, bump: 0.3 }),
+  ]),
+  G("Wild & fun", [
+    M("Lamp", "#ffe2a8", { diffuse: 0.2, reflect: 0, glow: 2.2, shine: 0 }), M("Neon", "#ff3fa0", { diffuse: 0.2, reflect: 0, glow: 1.6, shine: 0 }), M("Neon green", "#3fff6a", { diffuse: 0.2, reflect: 0, glow: 1.6, shine: 0 }),
+    M("Neon blue", "#3fa8ff", { diffuse: 0.2, reflect: 0, glow: 1.8, shine: 0 }), M("Hot ember", "#ff6a1a", { color2: "#401008", texture: "cracks", glow: 1, diffuse: 0.3, reflect: 0, shine: 0.1 }),
+    M("Plasma ball", "#a83aff", { color2: "#3affd8", texture: "plasma", glow: 1.2, diffuse: 0.3, reflect: 0.05, shine: 1 }), M("Rainbow swirl", "#ff3a3a", { color2: "#3a6aff", texture: "swirl", layer: "plasma", layerColor: "#3aff6a", layerMix: 0.5, reflect: 0.1, shine: 1 }),
+    M("Psychedelic", "#ff2fa0", { color2: "#2ffff0", texture: "plasma", texScale: 1.5, layer: "swirl", layerColor: "#ffe82f", layerMix: 0.5, reflect: 0.1, shine: 1 }), M("Galaxy", "#12082e", { color2: "#a83aff", texture: "plasma", layer: "flecks", layerColor: "#ffffff", layerMix: 0.9, texScale: 1.2, glow: 0.3 }),
+    M("Starfield", "#04040c", { color2: "#ffffff", texture: "flecks", texScale: 2, glow: 0.4 }), M("Disco ball", "#e8e8f0", { color2: "#8a8a98", texture: "tiles", texScale: 3, reflect: 0.9, metal: 0.8, gloss: 1, bump: 0.3 }),
+    M("Holographic", "#c8e0ff", { color2: "#ffb8f0", texture: "plasma", texScale: 1.6, reflect: 0.5, metal: 0.5, gloss: 1, shine: 1, glow: 0.2 }), M("Soap film", "#f0e6ff", { ...GLASS, clear: 0.9, texture: "plasma", color2: "#ff8ae0", ior: 1.1, reflect: 0.4 }),
+    M("Cotton candy", "#ffb8e0", { color2: "#a8d8ff", texture: "clouded", texScale: 3, cloud: 0.8, ...MATT }), M("Jelly", "#ff2a5a", { ...GLASS, clear: 0.75, ior: 1.3, diffuse: 0.4, bump: 0.1 }),
+    M("Gummy", "#3aff4a", { ...GLASS, clear: 0.6, ior: 1.4, diffuse: 0.5 }), M("Bubble wrap", "#e6f4ff", { ...GLASS, clear: 0.9, ior: 1.2, texture: "dots", color2: "#ffffff", texScale: 4, bump: 0.8 }),
+    M("Newspaper", "#e8e4d4", { color2: "#2a2a2a", texture: "stripes", texScale: 8, ...MATT }), M("Polka dots", "#ff6ab0", { color2: "#ffffff", texture: "dots", texScale: 1.4, ...GLOSS }),
+    M("Tartan", "#a8142a", { color2: "#14304a", texture: "weave", texScale: 0.8, layer: "stripes", layerColor: "#e8d84a", layerMix: 0.3, ...MATT }), M("Optical art", "#ffffff", { color2: "#000000", texture: "swirl", texScale: 1.8, ...MATT }),
+    M("Radioactive", "#a8ff1a", { color2: "#1a3a04", texture: "plasma", glow: 0.9, diffuse: 0.4, reflect: 0.08, shine: 1 }), M("Ghost", "#e8f4ff", { diffuse: 0.3, clear: 0.6, glow: 0.5, reflect: 0.1, shine: 0.5 }),
+    M("Force field", "#3affd8", { ...GLASS, clear: 0.7, glow: 0.6, texture: "tiles", color2: "#ffffff", texScale: 2, ior: 1.02 }), M("Hologram grid", "#1a8aff", { ...GLASS, clear: 0.6, glow: 1, texture: "tiles", color2: "#a8e8ff", texScale: 2.4, ior: 1.02 }),
+  ]),
+  G("Clouds & volumes", [
+    M("Cumulus", "#ffffff", { color2: "#c8d4e4", texture: "clouded", texScale: 1.4, cloud: 0.85, reflect: 0, shine: 0 }), M("Thin haze", "#e8f0ff", { color2: "#c8d8f0", texture: "clouded", texScale: 1, cloud: 0.35, reflect: 0, shine: 0 }),
+    M("Storm cloud", "#4a505c", { color2: "#1a1e26", texture: "clouded", texScale: 1.5, cloud: 0.95, reflect: 0, shine: 0 }), M("Sunset cloud", "#ffa86a", { color2: "#a83a5a", texture: "clouded", texScale: 1.4, cloud: 0.8, glow: 0.35, reflect: 0, shine: 0 }),
+    M("Smoke", "#8a8a90", { color2: "#2a2a30", texture: "clouded", texScale: 2, cloud: 0.7, reflect: 0, shine: 0 }), M("Black smoke", "#202024", { color2: "#08080a", texture: "clouded", texScale: 2, cloud: 0.9, reflect: 0, shine: 0 }),
+    M("Steam", "#f4f8ff", { color2: "#d8e4f4", texture: "clouded", texScale: 2.5, cloud: 0.5, reflect: 0, shine: 0 }), M("Ground fog", "#dce6f0", { color2: "#b8c8d8", texture: "clouded", texScale: 0.8, cloud: 0.3, reflect: 0, shine: 0 }),
+    M("Fire", "#ff8a1a", { color2: "#ff2a08", texture: "plasma", texScale: 1.6, cloud: 0.75, glow: 2, reflect: 0, shine: 0 }), M("Magic mist", "#c88aff", { color2: "#6a3aff", texture: "plasma", texScale: 1.4, cloud: 0.6, glow: 0.8, reflect: 0, shine: 0 }),
+    M("Aurora", "#3affa8", { color2: "#8a3aff", texture: "plasma", texScale: 0.8, cloud: 0.5, glow: 1.4, reflect: 0, shine: 0 }), M("Toxic gas", "#a8d81a", { color2: "#4a6a08", texture: "clouded", texScale: 1.6, cloud: 0.65, glow: 0.4, reflect: 0, shine: 0 }),
+    M("Nebula", "#ff3a9a", { color2: "#3a3aff", texture: "plasma", texScale: 0.9, cloud: 0.55, glow: 1.2, reflect: 0, shine: 0 }), M("Dust cloud", "#c8a878", { color2: "#8a6a44", texture: "clouded", texScale: 2, cloud: 0.6, reflect: 0, shine: 0 }),
+  ]),
 ]
+export const MATERIALS: Material[] = MATERIAL_GROUPS.flatMap((g) => g.items)
 export const mat = (name: string): Material => ({ ...(MATERIALS.find((m) => m.name === name) ?? MATERIALS[0]) })
 
 // ---------- palettes (all original) ----------
@@ -399,9 +495,9 @@ export function roll(w: World, locks: Set<LockKey>, only?: LockKey): World {
       terrace: r() < 0.2 ? 0.5 + r() * 0.5 : 0, plateau: r() < 0.2 ? r() * 0.7 : 0, sharp: r() < 0.25 ? r() : 0 })
   }
   if (does("things")) {
-    const style = pick(ARRANGEMENTS.filter((a) => a !== "garden" || out.land.on)), m = pick(MATERIALS.filter((x) => x.glow === 0 && x.name !== "Leaf"))
+    const style = pick(ARRANGEMENTS.filter((a) => a !== "garden" || out.land.on)), m = pick(MATERIALS.filter((x) => x.glow === 0 && !x.cloud && x.name !== "Leaf"))
     out.things = arrange(style, 2 + Math.floor(r() * 7), Math.floor(r() * 9999), { ...m })
-    if (r() < 0.4) { const m2 = pick(MATERIALS.filter((x) => x.glow === 0)); out.things.forEach((t, i) => { if (i % 2) t.mat = { ...m2 } }) }
+    if (r() < 0.4) { const m2 = pick(MATERIALS.filter((x) => x.glow === 0 && !x.cloud)); out.things.forEach((t, i) => { if (i % 2) t.mat = { ...m2 } }) }
     if (out.land.on && out.land.mode === "island") out.things.forEach((t) => (t.pos[1] += out.land.height * 0.55))
   }
   if (does("camera")) out.cam = { ...out.cam, yaw: r() * 6.283, pitch: 0.04 + r() * 0.3, dist: 13 + r() * 10, target: [0, 2.5 + r() * 1.5, 0] }

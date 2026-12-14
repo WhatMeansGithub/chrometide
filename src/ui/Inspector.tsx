@@ -9,7 +9,7 @@ import { Switch } from "@/components/ui/switch"
 import { QUALITY } from "@/engine/engine"
 import { SHAPE_BY_ID } from "@/engine/shapes"
 import {
-  type Camera, type Kind, type LockKey, type Material, type Thing, type Vec3, type World, FRAMES, KINDS, KIND_LABEL, LANDS, MATERIALS, SEAS, SEA_KINDS, SKIES, TEXTURES,
+  type Camera, type Kind, type LockKey, type Material, type Thing, type Vec3, type World, FRAMES, KINDS, KIND_LABEL, LANDS, MATERIAL_GROUPS, MATERIALS, SEAS, SEA_KINDS, SKIES, TEXTURES,
   applySky, camFrom, clone, mat, newId, seaFrom, skyFrom, thing, FALLOFFS, LIGHT_TYPES, type Light, type LightType, lightSpec,
 } from "@/engine/scene"
 import { rollTerrain, addTerrain, editTerrain, removeTerrain, selectedTerrainId, terrainById, edit, editThing, engine, get, patch, previewMoves, removeThing, rollDice, selectedThing, useApp, alignThings, anchorThings, distributeThings, removeThings, selectedIds, wouldLoop } from "@/store"
@@ -200,20 +200,28 @@ function Ball({ m, active, onPick }: { m: Material; active: boolean; onPick: () 
   React.useEffect(() => {
     if (src) return; let live = true
     const make = () => { if (!live) return; if (!engine) { setTimeout(make, 200); return } const url = engine.frame(ballWorld(m), 72, 72, 3).toDataURL("image/jpeg", 0.85); balls.set(m.name, url); setSrc(url) }
-    const id = setTimeout(make, 30 + MATERIALS.indexOf(m) * 25); return () => { live = false; clearTimeout(id) }
+    const id = setTimeout(make, 30 + (MATERIALS.indexOf(m) % 24) * 25); return () => { live = false; clearTimeout(id) }
   }, [m, src])
   return (
-    <button title={m.name} aria-label={m.name} aria-pressed={active} onClick={onPick}
+    <button title={m.name} aria-label={m.name} aria-pressed={active} onClick={onPick} draggable onDragStart={(e) => { e.dataTransfer.setData("application/x-chrometide-material", m.name); e.dataTransfer.setData("text/plain", m.name); e.dataTransfer.effectAllowed = "copy" }}
       className={cn("aspect-square overflow-hidden rounded-md bg-muted ring-1 ring-border transition-transform hover:scale-[1.07] active:scale-95", active && "ring-2 ring-foreground")}>
       {src && <img src={src} alt="" className="size-full object-cover" draggable={false} />}
     </button>
   )
 }
+/** A family's swatches, drawn only once its section has been opened. */
+function MatGroup({ items, active, onPick }: { items: Material[]; active: string; onPick: (m: Material) => void }) {
+  return <div className="grid grid-cols-6 gap-1.5 pb-1.5">{items.map((x) => <Ball key={x.name} m={x} active={x.name === active} onPick={() => onPick(x)} />)}</div>
+}
 function MaterialLab({ m, set }: { m: Material; set: (label: string, fn: (k: Material) => void) => void }) {
   const d = (label: string, key: keyof Material, o: { min?: number; max?: number; step?: number } = {}) => <Dial label={label} value={m[key] as number} {...o} onChange={(v) => set(key, (k) => { (k as any)[key] = v; k.name = "Custom" })} />
   return (<>
-    <Section title="Material"><div className="grid grid-cols-6 gap-1.5">{MATERIALS.map((x) => <Ball key={x.name} m={x} active={x.name === m.name} onPick={() => set("pick", (k) => Object.assign(k, clone(x)))} />)}</div>
-      <p className="text-[11.5px] text-muted-foreground">{m.name}</p></Section>
+    <Section title="Material">
+      <p className="text-[11.5px] text-muted-foreground">{m.name}</p>
+      {MATERIAL_GROUPS.map((g, i) => <details key={g.title} open={i === 0 || g.items.some((x) => x.name === m.name)} data-testid={`mat-group-${g.title}`}>
+        <summary className="cursor-pointer select-none py-1 text-[12px] font-medium">{g.title} <span className="text-muted-foreground">({g.items.length})</span></summary>
+        <MatGroup items={g.items} active={m.name} onPick={(x) => set("pick", (k) => Object.assign(k, clone(x)))} />
+      </details>)}</Section>
     <Section title="Material lab">
       <Colors items={[{ label: "Colour", value: m.color, onChange: (v) => set("col", (k) => { k.color = v; k.name = "Custom" }) }, { label: "Second", value: m.color2, onChange: (v) => set("col2", (k) => { k.color2 = v; k.name = "Custom" }) }]} />
       <Row label="Pattern"><select value={m.texture} onChange={(e) => set("tex", (k) => { k.texture = e.target.value as Material["texture"]; k.name = "Custom" })} className="h-6 rounded-sm bg-muted/60 px-1.5 text-[12px] capitalize outline-none">{TEXTURES.map((t) => <option key={t} value={t}>{t}</option>)}</select></Row>
