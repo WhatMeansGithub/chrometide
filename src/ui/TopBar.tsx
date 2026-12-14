@@ -18,6 +18,7 @@ import { QUALITY } from "@/engine/engine"
 import { notify } from "@/notice"
 import { selectedTerrainId, edit, engine, get, patch, redo, shareLink, undo, useApp } from "@/store"
 
+import { HistoryButton } from "./History"
 import { Tip } from "./Viewport"
 import { openProject, saveProject } from "@/project"
 
@@ -93,6 +94,7 @@ export function TopBar() {
         <div className="hidden items-center @min-[560px]:flex">
           <Tip label="Undo (Ctrl Z)"><Button variant="ghost" size="icon-sm" onClick={undo} disabled={!canUndo} aria-label="Undo"><Undo2 /></Button></Tip>
           <Tip label="Redo (Ctrl Shift Z)"><Button variant="ghost" size="icon-sm" onClick={redo} disabled={!canRedo} aria-label="Redo"><Redo2 /></Button></Tip>
+          <HistoryButton />
         </div>
         <div className="hidden items-center gap-0.5 @min-[560px]:flex">
           <DropdownMenu>
