@@ -5,18 +5,19 @@ import { Diamond, Pause, Play, Repeat, Spline, Trash2, X } from "lucide-react"
 
 import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
-import { keyAt } from "@/engine/anim"
+import { keyAt, playable } from "@/engine/anim"
 import { addKey, edit, get, patch, removeKey, seek, useApp } from "@/store"
 
+import { FlightPath } from "./FlightPath"
 import { Tip } from "./Viewport"
 
 export function Timeline() {
   const anim = useApp((s) => s.world.anim), t = useApp((s) => s.playhead), playing = useApp((s) => s.playing)
   const track = React.useRef<HTMLDivElement>(null)
-  const seconds = anim?.seconds ?? 6, keys = anim?.keys ?? [], on = keyAt(anim, t)
+  const ok = playable(anim), seconds = anim?.seconds ?? 6, keys = anim?.keys ?? [], on = keyAt(anim, t)
   React.useEffect(() => {
     if (!playing) return; let raf = 0, last = performance.now()
-    const tick = (now: number) => { const s = get(), an = s.world.anim; if (!an || an.keys.length < 2) { patch({ playing: false }); return }
+    const tick = (now: number) => { const s = get(), an = s.world.anim; if (!playable(an)) { patch({ playing: false }); return }
       let n = s.playhead + (now - last) / 1000 / an.seconds; last = now
       if (n >= 1) { if (an.loop) n -= 1; else { seek(1); patch({ playing: false }); return } } seek(n); raf = requestAnimationFrame(tick) }
     raf = requestAnimationFrame(tick); return () => cancelAnimationFrame(raf)
@@ -25,7 +26,7 @@ export function Timeline() {
     const near = keys.find((k) => Math.abs(k.t - x) < 0.012); if (near) x = near.t; seek(x) }
   return (
     <div className="glass-panel mx-2 mb-2 flex h-12 shrink-0 items-center gap-1 rounded-lg px-1.5 sm:gap-2 sm:px-2" data-testid="timeline" role="region" aria-label="Timeline">
-      <Tip label={playing ? "Pause" : keys.length < 2 ? "Add two keys to play" : "Play"}><Button variant="ghost" size="icon-sm" disabled={keys.length < 2} onClick={() => patch({ playing: !playing })} aria-label="Play" data-testid="tl-play">{playing ? <Pause /> : <Play />}</Button></Tip>
+      <Tip label={playing ? "Pause" : !ok ? "Add two keys, or draw a path, to play" : "Play"}><Button variant="ghost" size="icon-sm" disabled={!ok} onClick={() => patch({ playing: !playing })} aria-label="Play" data-testid="tl-play">{playing ? <Pause /> : <Play />}</Button></Tip>
       <span className="w-10 shrink-0 font-mono text-[11px] text-muted-foreground tabular-nums sm:w-12">{(t * seconds).toFixed(1)}s</span>
       <div ref={track} className="relative h-7 min-w-0 flex-1 cursor-ew-resize touch-none rounded-md bg-muted/50" data-testid="tl-track"
         onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); patch({ playing: false }); drag(e) }} onPointerMove={(e) => e.buttons && drag(e)}>
@@ -36,6 +37,7 @@ export function Timeline() {
       </div>
       <Tip label={on >= 0 ? "Remember the world as it is now, at this key" : "Remember the world as it is now, at this moment"}><Button variant={on >= 0 ? "glass" : "ghost"} size="sm" className="shrink-0" onClick={addKey} data-testid="tl-key"><Diamond /> {on >= 0 ? <><span className="max-sm:hidden">Update key</span><span className="sm:hidden">Key</span></> : "Key"}</Button></Tip>
       {on >= 0 && <Tip label="Remove this key"><Button variant="ghost" size="icon-sm" onClick={() => removeKey(on)} aria-label="Remove key"><Trash2 /></Button></Tip>}
+      <FlightPath />
       <Tip label="Loop back to the start"><Button variant={anim?.loop ?? true ? "glass" : "ghost"} size="icon-sm" disabled={!anim} onClick={() => edit("anim-loop", (w) => { if (w.anim) w.anim.loop = !w.anim.loop })} aria-label="Loop back to the start" className="max-sm:hidden"><Repeat /></Button></Tip>
       <Tip label="Ease in and out of each key"><Button variant={anim?.ease ?? true ? "glass" : "ghost"} size="icon-sm" disabled={!anim} onClick={() => edit("anim-ease", (w) => { if (w.anim) w.anim.ease = !w.anim.ease })} aria-label="Ease in and out" className="max-sm:hidden"><Spline /></Button></Tip>
       {anim && <select aria-label="Camera zoom timing" value={anim.zoomCurve ?? "follow"} className="h-7 w-40 rounded-sm bg-muted/60 text-xs max-sm:w-20"

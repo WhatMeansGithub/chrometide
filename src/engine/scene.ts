@@ -138,7 +138,18 @@ export interface SoundSet {
 }
 export const soundSet = (o: Partial<SoundSet> = {}): SoundSet => ({ pulse: 0.5, pulseTo: "bass", float: 0.4, ripple: 0.5, glow: 0.5, twinkle: 0.5, breathe: 0.3, meters: 0.8, orbit: 0.3, kick: 0, punch: 0.2, journey: "off", every: 16, ...o })
 export type Pose = Pick<World, "sky" | "sea" | "land" | "cam" | "things" | "title">
-export interface Anim { seconds: number; loop: boolean; ease: boolean; zoomCurve?: "linear" | "smooth"; keys: { t: number; pose: Pose }[] }
+/** A flight path: a smooth curve through points that the camera (or a thing) follows over the length of the animation. */
+export interface FlyPath {
+  pts: Vec3[]
+  /** who follows it: "camera", or the id of a thing */
+  who: string
+  /** the camera looks the way it flies ("ahead") or keeps looking at one place ("focus"); a thing turns to face the way it goes when face is set */
+  look: "ahead" | "focus"; focus: Vec3; face: boolean
+  /** the end joins up with the start, so a looped film has no jump */
+  closed: boolean
+}
+export const MAX_PATH_POINTS = 32
+export interface Anim { seconds: number; loop: boolean; ease: boolean; zoomCurve?: "linear" | "smooth"; keys: { t: number; pose: Pose }[]; path?: FlyPath }
 
 // ---------- materials (all original) ----------
 const M = (name: string, color: string, o: Partial<Material> = {}): Material => ({
@@ -575,6 +586,9 @@ export function tidyWorld(x: unknown): World {
       zoomCurve: an.zoomCurve === "linear" || an.zoomCurve === "smooth" ? an.zoomCurve : undefined,
       keys: an.keys.slice(0, 60).filter((k: unknown) => k && typeof k === "object").map((k: any) => { const p = obj(k.pose), pose: Pose = { sky: tidySky(p.sky), sea: tidySea(p.sea), land: tidyLand(p.land, false), cam: tidyCam(p.cam), things: tidyThings(p.things), title: tidyTitle(p.title) }
         if (!pose.title) delete pose.title; return { t: numIn(k.t, 0, 0, 1), pose } }).sort((a: { t: number }, b: { t: number }) => a.t - b.t) }
+    const fp = obj(an.path), v3 = (v: unknown, d: Vec3): Vec3 => Array.isArray(v) && v.length === 3 ? [numIn(v[0], d[0], -2000, 2000), numIn(v[1], d[1], -2000, 2000), numIn(v[2], d[2], -2000, 2000)] : d
+    if (Array.isArray(fp.pts) && fp.pts.length >= 1 && typeof fp.who === "string" && fp.who.length <= 64)
+      w.anim.path = { pts: fp.pts.slice(0, MAX_PATH_POINTS).map((p: unknown) => v3(p, [0, 0, 0])), who: fp.who, look: fp.look === "focus" ? "focus" : "ahead", focus: v3(fp.focus, [0, 0, 0]), face: fp.face !== false, closed: fp.closed === true }
   }
   return w
 }
